@@ -188,7 +188,8 @@ conditions the extraction step.
   + filename extension in `download_submission_file`). Adding a third format
   means writing one `(path) -> ExtractionResult` function in a new sibling
   module and registering it in both dicts -- nothing in `worker/tasks.py` or
-  the API routers needs to change.
+  the API routers needs to change. (Do document it for rubric authors,
+  though: see "Rubric-creation skill".)
 - **`pdf_form.py`** is the `pypdf`-based AcroForm-field reader (never reports
   untagged cells).
 - **`notebook.py`** parses a `.ipynb` submission by loading it as plain JSON
@@ -1469,6 +1470,40 @@ points log and stop on -- nothing is recreated or marked failed.
 enqueues a task (`enqueue_regrades`, `enqueue_segment_suggestions`,
 `create_submission`) commits first: a task enqueued before the commit could
 run against the old row.
+
+## Rubric-creation skill (`skills/rubric-creation/`)
+
+A published [Agent Skill](https://agentskills.io) (`SKILL.md` + `examples/`)
+that teaches an agent to write rubric YAML for this API. Installed from
+GitHub by the [`skills`](https://github.com/vercel-labs/skills) CLI (`npx
+skills add alexbarcelo/aitana --skill rubric-creation`, see README), which
+discovers it because it sits in `skills/<name>/SKILL.md`; the folder name
+and the frontmatter `name:` must stay `rubric-creation` (that is the install
+id). It is written for people who only have the YAML format and a running
+deployment -- never for this repo's internals -- so it must not refer to
+source files.
+
+**It is a hand-maintained copy of the rubric contract, like the
+frontend mirrors listed in "Frontend/backend contract": keep it in sync in
+the same change.** Update `SKILL.md` (and the examples, and README's "YAML
+format") whenever any of these change:
+
+- a field of `RubricIn` (`api/schemas.py`), `Question` or `GradingLevel`
+  (`grading/models.py`) -- added, removed, renamed, new default, new
+  constraint;
+- `SubmissionFormat` members, `OUTPUT_FORMATS`/`IMAGE_FORMATS`/
+  `UPLOAD_CONVERSIONS` (`grading/extraction/__init__.py`), or how a format
+  locates an answer (the `field` meaning, the notebook tag/metadata
+  convention);
+- the grading-scale rules or `DEFAULT_GRADING_SCALE`;
+- YAML-only parsing in `_parse_rubric_yaml` (accepted top-level keys,
+  slug/course/edition/format precedence, `_require_yaml_string`);
+- what reaches the grading prompt (`build_system_prompt`) or the general
+  feedback call -- the skill's writing advice depends on what the LLM sees;
+- the rubric upload/update/test endpoints or their UI entry points.
+
+Check the examples still validate after such a change (load each through
+`RubricIn` with a dummy `course_id`). Nothing enforces this automatically.
 
 ## Frontend/backend contract
 

@@ -1,0 +1,69 @@
+# A notebook rubric: the template's answer cells carry the tag aitana:answer
+# and the metadata {"aitana": {"id": "q1"}} (resp. q2). Graded from the code,
+# its text outputs and its figures, with a custom 3-level scale.
+
+title: "Normal distribution: histogram vs. PDF"
+course_slug: bdm
+edition_slug: "2026_27"   # quoted: unquoted, YAML would read it as the integer 202627
+format: notebook
+
+grading_scale:
+  - {id: missing,   score: 0, description: Blank, not run, or unrelated to the task.}
+  - {id: partial,   score: 1, description: Runs and attempts the task, but the result is wrong or incomplete in a substantive way.}
+  - {id: correct,   score: 2, description: Produces the requested result, with at most cosmetic issues.}
+
+context: |
+  Jupyter notebook on sampling and plotting. A first cell already ran
+  `import numpy as np` and `import matplotlib.pyplot as plt`. Students must
+  run their cells before submitting: outputs and figures are part of the
+  answer.
+
+questions:
+  - id: q1
+    title: Sample statistics
+    question: |
+      Using `rng = np.random.default_rng(42)`, draw 1000 samples from a normal
+      distribution with mean 2 and standard deviation 0.5 into `samples`, and
+      print their mean and standard deviation.
+    rubric: |
+      Judge from the printed output. The mean must be close to 2 and the
+      standard deviation close to 0.5 (within about 0.05). A standard
+      deviation near 0.25 means the variance was passed as the scale:
+      partial. No output (cell not run): partial at most, even if the code
+      looks right.
+    expected_points:
+      - Draws 1000 samples with loc=2 and scale=0.5 (standard deviation, not variance)
+      - Prints the sample mean (about 2) and standard deviation (about 0.5)
+    include_outputs: true
+
+  - id: q2
+    title: Histogram + theoretical PDF
+    weight: 2
+    question: |
+      Plot, in a single figure, a 30-bin histogram of `samples` normalized as
+      a probability density, and on top of it the theoretical PDF of
+      N(2, 0.5^2) as a smooth line. Label both axes and add a legend.
+    rubric: |
+      Grade mainly from the attached figure; use the code to explain what
+      went wrong. In a correct figure the histogram and the curve overlap: a
+      single smooth bell centered at x = 2, peaking around 0.8.
+
+      Common mistakes, from most to least serious:
+      - No figure (not run, or it raised an error): partial at most.
+      - Histogram not normalized (counts in the tens, curve flat at the
+        bottom), or the PDF drawn over unsorted samples (zigzag lines):
+        partial.
+      - Only missing labels or legend: correct, mentioned in the feedback.
+    model_answer: |
+      x = np.linspace(0, 4, 400)
+      pdf = np.exp(-((x - 2) ** 2) / (2 * 0.5**2)) / (0.5 * np.sqrt(2 * np.pi))
+      plt.hist(samples, bins=30, density=True, alpha=0.6, label="Samples")
+      plt.plot(x, pdf, "r-", label="Theoretical PDF")
+      plt.xlabel("x"); plt.ylabel("Density"); plt.legend(); plt.show()
+    expected_points:
+      - Histogram with 30 bins and density=True
+      - PDF evaluated over a sorted, evenly spaced grid
+      - Histogram and PDF visibly match in the figure
+      - Axis labels and legend present
+    include_outputs: true
+    include_images: true

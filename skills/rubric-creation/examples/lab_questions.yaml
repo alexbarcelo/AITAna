@@ -1,0 +1,80 @@
+# A pdf_form lab: students fill a PDF whose AcroForm text fields are named
+# answer1, answer2, ... Upload with course_id (and no edition: a lab reused
+# across years), or keep the course_slug below.
+
+title: Containers lab
+course_slug: bdm
+format: pdf_form
+
+context: |
+  Hands-on lab on Docker. Students work on their own machine with Docker
+  Engine installed, following a guide that builds a small web app (an nginx
+  container serving static files) and a PostgreSQL container.
+
+general_feedback_instructions: |
+  Two or three sentences addressed to the student: the overall result, the
+  strongest point, and the one concept to review first.
+
+questions:
+  - id: answer1
+    title: Network isolation
+    question: |
+      The `web` and `db` containers were started with plain `docker run`
+      commands, and `web` cannot reach `db` by name. Explain why, and how
+      you would fix it.
+    context: |
+      Both containers were started without any `--network` option, so they
+      are attached to Docker's default `bridge` network.
+    rubric: |
+      A good answer explains that the default bridge network does not
+      provide name resolution between containers (only user-defined networks
+      do), and fixes it by creating a user-defined network and attaching
+      both containers to it.
+
+      Common mistakes, from most to least serious:
+      - Claims the containers are on different networks, or blames a
+        firewall: some_effort at most.
+      - Only gives the fix (the commands) without explaining why the name
+        does not resolve: almost_there.
+      - Suggests the deprecated `--link`: accept it, but mention in the
+        feedback that user-defined networks are the current approach.
+    expected_points:
+      - The default bridge network has no DNS-based name resolution between containers
+      - User-defined networks resolve container names
+      - Fix by creating a network (docker network create) and attaching both containers to it
+
+  - id: answer2
+    title: Bind mounts vs. volumes
+    weight: 2
+    question: |
+      You need the PostgreSQL data to survive `docker rm db`. Would you use a
+      bind mount or a named volume? Justify your choice.
+    rubric: |
+      Both keep the data, so the grade depends on the justification. A good
+      answer prefers a named volume and explains why: managed by Docker,
+      independent of the host's directory layout and permissions, portable.
+      Choosing a bind mount is acceptable only with a valid reason (e.g. the
+      data must be inspected from the host), stated explicitly.
+
+      An answer that says data inside the container's writable layer
+      survives `docker rm` shows a misconception: not_attempted or
+      some_effort depending on the rest.
+    expected_points:
+      - Data in the container's writable layer is lost on docker rm
+      - Both a bind mount and a named volume persist the data
+      - Named volumes are managed by Docker and don't depend on host paths or permissions
+
+  - id: answer3
+    title: Inspect the volume
+    weight: 0.5
+    question: |
+      Which command shows where Docker stores the `pgdata` volume on the host?
+    rubric: |
+      The command must be `docker volume inspect pgdata` (or an equivalent
+      using `--format` to print only the mountpoint). Mentioning the
+      `Mountpoint` field is expected.
+    model_answer: |
+      docker volume inspect pgdata   # see the "Mountpoint" field
+    expected_points:
+      - Uses docker volume inspect on the pgdata volume
+      - Points at the Mountpoint field

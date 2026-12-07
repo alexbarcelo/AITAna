@@ -184,6 +184,7 @@ src/aitana/
   worker/        Celery app + the background tasks (conversion, grading)
 frontend/        React + TypeScript + Vite app (nginx/ = production proxy config)
 deploy/          Kustomize manifests (base + example overlay)
+skills/          Agent skills (rubric-creation: writing rubric YAML)
 tests/           pytest suite (API routers + grading logic)
 ```
 
@@ -269,6 +270,19 @@ form field or a top-level `format:` key. Its grading scale (optional,
 defaults to the 4-level scale above) has no form-field equivalent -- only
 the top-level `grading_scale:` key, or the frontend's "Build manually" form
 (which offers a few quick presets plus free-form editing).
+
+### Writing rubrics with an AI agent
+
+`skills/rubric-creation/` is an [Agent Skill](https://agentskills.io) that
+teaches a coding agent (Claude Code, Codex, Cursor, ...) the rubric YAML
+format, its validation rules and how to write good grading criteria -- e.g.
+"turn this lab guide into an AITAna rubric". Install it with the
+[`skills`](https://github.com/vercel-labs/skills) CLI:
+
+```bash
+npx skills add alexbarcelo/aitana --skill rubric-creation   # install into your agent
+npx skills use alexbarcelo/aitana@rubric-creation           # one-off: print a prompt with it, nothing installed
+```
 
 ## Creating a submission
 
