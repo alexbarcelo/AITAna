@@ -8,8 +8,8 @@ review it and later analyze results across students/rubrics.
 
 The submission format is pluggable per rubric (`Rubric.format`): a filled-in
 PDF form with named AcroForm text fields, a Jupyter notebook with answer
-cells tagged `aitana:answer`, or a generic document (any PDF, or a Word
-`.docx`) split into answers by the professor (optionally LLM-assisted) -- see "Submission formats" below.
+cells tagged `aitana:answer`, or a generic document (any PDF, a Word
+`.docx`, or a Markdown/plain-text `.md`/`.txt` file) split into answers by the professor (optionally LLM-assisted) -- see "Submission formats" below.
 
 **Status: WIP.** A FastAPI + PostgreSQL + MinIO + Celery service with a React
 frontend. See [`AGENTS.md`](AGENTS.md) for implementation details, known
@@ -90,7 +90,10 @@ A rubric fixes one `format` at creation time (default `pdf_form`):
   the PDF is what gets graded and shown in the editor (the original `.docx`
   is kept alongside it and can be downloaded). With `GOTENBERG_URL` left
   blank it falls back to PyMuPDF's own `Document.convert_to_pdf`, whose
-  layout of tables and complex formatting is much rougher. Right after upload
+  layout of tables and complex formatting is much rougher. A Markdown `.md`
+  or plain-text `.txt` file is accepted too: its text is used verbatim as
+  the Markdown (code indentation intact), and a plain monospace PDF
+  rendering of it is generated for the editor and downloads. Right after upload
   it's converted to Markdown with PyMuPDF (`Document.to_markdown`, backed
   by `pymupdf4llm`), images included. Then each answer has to be located
   -- **segmentation**: in the segmentation editor (PDF and numbered

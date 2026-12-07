@@ -62,7 +62,7 @@ export type GradingScale = GradingLevel[]
  * drift -- update both together if a format's extension/label ever changes.
  * `label` names the format (rubric form), `uploadLabel` what the upload
  * accepts (the backend's `accepted_upload_extensions`: a generic document
- * may also be a .docx, converted to PDF on upload), `fileLabel` what's
+ * may also be a .docx, .md or .txt, converted to PDF on upload), `fileLabel` what's
  * stored and downloaded (always the format's own extension).
  */
 export const FORMAT_FILE_INFO: Record<
@@ -79,9 +79,10 @@ export const FORMAT_FILE_INFO: Record<
   },
   generic_document: {
     extension: '.pdf',
-    accept: '.pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    accept:
+      '.pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.md,text/markdown,.txt,text/plain',
     label: 'Generic document',
-    uploadLabel: 'PDF or Word .docx',
+    uploadLabel: 'PDF, Word .docx, Markdown .md or text .txt',
     fileLabel: 'PDF',
   },
 }

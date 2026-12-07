@@ -631,6 +631,38 @@ async def test_prepare_converts_pdf_and_waits_for_segmentation(db, monkeypatch):
     assert saved.segments is None
 
 
+async def test_prepare_uses_text_upload_verbatim_as_markdown(db, monkeypatch):
+    """A .md/.txt upload's Markdown comes from the original text, not from
+    reading back the PDF rendered from it."""
+    from aitana.worker.tasks import _prepare
+
+    text = "# Exercise 1\n\n```python\ndef f():\n    return 1\n```"
+    stored: dict[str, bytes] = {"r/s/1/original.md": text.encode()}
+    monkeypatch.setattr("aitana.storage.download_bytes", lambda key: stored[key])
+    monkeypatch.setattr("aitana.storage.download_to_path", lambda key, dest: pytest.fail("PDF must not be read"))
+    monkeypatch.setattr("aitana.storage.upload_file", lambda key, data, content_type: stored.__setitem__(key, data))
+
+    course = await add(db, Course(name="BDM", slug="bdm"))
+    rubric = await add(
+        db, Rubric(slug="free", title="Free", course=course, format=SubmissionFormat.GENERIC_DOCUMENT, questions=[])
+    )
+    edition = await add(db, Edition(name="2026/27", slug="2026_27"))
+    submission = await add(
+        db,
+        Submission(
+            rubric=rubric, edition=edition, file_object_key="r/s/1.pdf", original_object_key="r/s/1/original.md"
+        ),
+    )
+
+    await _prepare(db, submission, None)
+
+    saved = await reload(db, Submission, submission.id)
+    assert saved.status == SubmissionStatus.AWAITING_SEGMENTATION
+    assert stored["r/s/1/document.md"].decode() == text
+    assert saved.document.line_count == 6
+    assert saved.document.page_start_lines == [1]
+
+
 # ---- independent, concurrent questions ----
 
 

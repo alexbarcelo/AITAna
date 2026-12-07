@@ -25,7 +25,7 @@ import os
 import tempfile
 from collections.abc import Coroutine
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from celery.signals import worker_process_shutdown
@@ -49,7 +49,9 @@ from ..db.session import task_session
 from ..grading.extraction import FORMAT_FILE_INFO, SEGMENTED_FORMATS, extract_answers
 from ..grading.extraction.generic_document import (
     MARKDOWN_NAME,
+    TEXT_EXTENSIONS,
     convert_pdf,
+    convert_text,
     extract_segmented,
     missing_questions,
     resolve_segments,
@@ -304,10 +306,16 @@ async def _prepare(session: AsyncSession, submission: Submission, segment_model_
         submission.error = None
         await _commit(session)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            pdf_path = Path(tmp) / "submission.pdf"
-            storage.download_to_path(submission.file_object_key, pdf_path)
-            converted = convert_pdf(pdf_path)
+        original_key = submission.original_object_key
+        if original_key is not None and PurePosixPath(original_key).suffix.lower() in TEXT_EXTENSIONS:
+            # A .md/.txt upload: the text is the Markdown (its PDF is only a
+            # rendering of it for the viewer) -- see generic_document.py.
+            converted = convert_text(storage.download_bytes(original_key))
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                pdf_path = Path(tmp) / "submission.pdf"
+                storage.download_to_path(submission.file_object_key, pdf_path)
+                converted = convert_pdf(pdf_path)
 
         markdown_key = storage.derived_object_key(submission.file_object_key, MARKDOWN_NAME)
         storage.upload_file(markdown_key, converted.markdown.encode("utf-8"), "text/markdown; charset=utf-8")

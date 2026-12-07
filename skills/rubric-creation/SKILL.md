@@ -6,7 +6,7 @@ description: Write AITAna grading rubrics as YAML files -- turn a lab guide, exa
 # Writing AITAna rubrics
 
 AITAna grades student submissions (PDF forms, Jupyter notebooks, or generic
-PDF/`.docx` documents) question by question with an LLM. A **rubric** is one
+PDF/`.docx`/`.md`/`.txt` documents) question by question with an LLM. A **rubric** is one
 lab or exam: the list of questions plus everything the LLM needs to grade
 each answer. The usual way to author one is a YAML file, uploaded through the
 web UI ("Rubrics" -> "Upload YAML") or the API.
@@ -150,7 +150,7 @@ questions:
 |---|---|---|
 | `pdf_form` (default) | A PDF with fillable AcroForm text fields | The text field's name (e.g. `answer1`) |
 | `notebook` | A `.ipynb` file (nbformat v4) | The `aitana.id` metadata of the answer cell(s) |
-| `generic_document` | Any PDF without form fields, or a `.docx` | Nothing in the file: optional hint (e.g. `field: "Exercise 3"`) |
+| `generic_document` | Any PDF without form fields, a `.docx`, or a `.md`/`.txt` text file | Nothing in the file: optional hint (e.g. `field: "Exercise 3"`) |
 
 - **`pdf_form`**: make sure every question's slot matches a field name in the
   form template exactly; a mismatch extracts as a blank answer.

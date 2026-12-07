@@ -186,7 +186,7 @@ class SubmissionFormat(str, Enum):
     # A PDF form: answers are its named AcroForm text fields.
     PDF_FORM = "pdf_form"
     NOTEBOOK = "notebook"
-    # Any PDF with no AcroForm fields, or a .docx converted to PDF on upload
+    # Any PDF with no AcroForm fields, or a .docx/.md/.txt converted to PDF on upload
     # (`UPLOAD_CONVERSIONS`). Converted to Markdown once, then split into
     # per-question answers ("segmentation", see
     # extraction/generic_document.py) by a professor, optionally helped by an

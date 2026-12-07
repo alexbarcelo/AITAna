@@ -8,11 +8,13 @@ from aitana.grading.extraction.generic_document import (
     DocumentConversionError,
     SegmentationError,
     convert_pdf,
+    convert_text,
     document_to_pdf,
     extract_segmented,
     missing_questions,
     number_lines,
     resolve_segments,
+    text_to_markdown,
     validate_segments,
 )
 from aitana.grading.models import AnswerSegment, ExtractedImage, Question
@@ -189,3 +191,40 @@ def test_document_to_pdf_gotenberg_garbage_response(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, content=b"not a pdf"))
     with pytest.raises(DocumentConversionError, match="unreadable PDF"):
         document_to_pdf(b"docx", ".docx", gotenberg_url="http://gotenberg:3000")
+
+
+def test_text_to_markdown_decodes_and_normalizes():
+    assert text_to_markdown("\ufeffa  \r\n\r\n\r\n\tcode\r\n\n".encode()) == "a\n\n\tcode"
+    assert text_to_markdown("Resposta: l·lògica".encode("cp1252")) == "Resposta: l·lògica"
+    assert text_to_markdown("àx".encode("utf-16")) == "àx"
+
+
+def test_text_to_markdown_rejects_binary():
+    with pytest.raises(DocumentConversionError, match="not a text file"):
+        text_to_markdown(b"PK\x03\x04\x00\x00")
+
+
+@pytest.mark.parametrize("extension", [".md", ".txt"])
+def test_document_to_pdf_renders_text_without_gotenberg(monkeypatch, extension):
+    """Text is laid out locally even with a converter configured."""
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: pytest.fail("text must not go to Gotenberg"))
+    pdf = document_to_pdf(b"# Exercise 1\n\n    indented()", extension, gotenberg_url="http://gotenberg:3000")
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        text = doc[0].get_text()
+    assert "# Exercise 1" in text
+    assert "indented()" in text
+
+
+def test_convert_text_keeps_the_text_and_matches_pdf_pages():
+    """The Markdown is the text itself (no PDF round trip), and each page
+    start is the line the rendered PDF's page begins with."""
+    lines = [f"line {i}" for i in range(1, 201)] + ["x" * 500, "last"]
+    data = "\n".join(lines).encode()
+    converted = convert_text(data)
+    assert converted.markdown == "\n".join(lines)
+    assert converted.images == []
+    with pymupdf.open(stream=document_to_pdf(data, ".txt"), filetype="pdf") as doc:
+        assert doc.page_count == len(converted.page_start_lines) > 1
+        for page, start in zip(doc, converted.page_start_lines, strict=True):
+            first = page.get_text().split("\n")[0]
+            assert first == lines[start - 1][: len(first)]

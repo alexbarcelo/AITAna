@@ -156,7 +156,7 @@ migrates.
 ## Pluggable submission formats
 
 Multiple document format are accepted (at the moment: AcroForm PDF documents,
-Jupyter Notebook .ipynb files, and generic documents -- PDF or `.docx`; the
+Jupyter Notebook .ipynb files, and generic documents -- PDF, `.docx`, `.md` or `.txt`; the
 latter has its own section below, "Generic-document submissions"). The format of the document
 conditions the extraction step.
 
@@ -244,7 +244,7 @@ conditions the extraction step.
 
 ## Generic-document submissions (`generic_document`, "segmentation")
 
-"Generic document" in the UI. A PDF with no form fields (or a `.docx`, see below): nothing in the file says which part answers
+"Generic document" in the UI. A PDF with no form fields (or a `.docx`/`.md`/`.txt`, see below): nothing in the file says which part answers
 which question, so a professor has to say it -- **segmentation** (each
 answer's span is a **segment**). Code: `grading/extraction/generic_document.py`
 (pure: conversion, segment validation/slicing), `grading/segmentation.py`
@@ -290,6 +290,18 @@ answer's span is a **segment**). Code: `grading/extraction/generic_document.py`
   = `DocumentConversionError` -> `422`, deliberately never a silent fallback
   to the poor output. `tests/conftest.py` blanks `GOTENBERG_URL` so a real
   `.env` never makes the suite call a live converter.
+- **`.md`/`.txt` skip the PDF round trip** (`generic_document.TEXT_EXTENSIONS`,
+  also in `UPLOAD_CONVERSIONS`). The text already is the Markdown, and
+  pymupdf4llm reading it back off a PDF would lose code indentation and
+  Markdown syntax. So: at upload, `document_to_pdf` renders the decoded,
+  normalized text as a plain Courier PDF itself (`text_to_pdf`, never
+  Gotenberg). That PDF is the stored file, for the viewer and downloads
+  only, and the text stays the original (`original_object_key`). `_prepare` sees
+  a text original and takes the Markdown from it (`convert_text`), with
+  `page_start_lines` computed from the same layout (`_paginate_text`), so the
+  editor's page jumps are exact. No images. Decoding: UTF-8 (BOM optional),
+  UTF-16 with a BOM, else Windows-1252; a NUL byte = not text (`422`).
+  Characters Courier lacks are blank in the PDF only.
 - **One coordinate system: Markdown line numbers.** The PDF is converted
   once, right after upload, with `pymupdf.Document.to_markdown`
   (`page_chunks=True`, `write_images=True`). Use the `Document` method, not

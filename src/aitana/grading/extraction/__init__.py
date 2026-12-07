@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..models import ExtractionResult, SubmissionFormat
-from . import notebook, pdf_form
+from . import generic_document, notebook, pdf_form
 
 # `generic_document` is deliberately absent from `_EXTRACTORS`: its answers come
 # from the Markdown converted once at upload plus the professor's segments
@@ -38,9 +38,11 @@ FORMAT_FILE_INFO: dict[SubmissionFormat, tuple[str, str]] = {
 
 # Other extensions a format accepts at upload, converted to its
 # FORMAT_FILE_INFO extension before storing (generic_document.document_to_pdf) --
-# so storage, extraction and download only ever see the stored format.
+# so storage, extraction and download only ever see the stored format. (Text
+# uploads, `generic_document.TEXT_EXTENSIONS`, also get their Markdown from the
+# original text rather than the PDF -- see the worker's `_prepare`.)
 UPLOAD_CONVERSIONS: dict[SubmissionFormat, frozenset[str]] = {
-    SubmissionFormat.GENERIC_DOCUMENT: frozenset({".docx"}),
+    SubmissionFormat.GENERIC_DOCUMENT: frozenset({".docx", *generic_document.TEXT_EXTENSIONS}),
 }
 
 # Content type each UPLOAD_CONVERSIONS extension is served back as, when the
@@ -48,6 +50,8 @@ UPLOAD_CONVERSIONS: dict[SubmissionFormat, frozenset[str]] = {
 # (`GET /submissions/{id}/original`).
 UPLOAD_CONTENT_TYPES: dict[str, str] = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".md": "text/markdown; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
 }
 
 

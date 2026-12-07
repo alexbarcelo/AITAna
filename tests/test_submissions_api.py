@@ -1,6 +1,7 @@
 import csv
 import io
 
+import pytest
 from sqlalchemy import func, select
 
 from aitana.db import AnsweredQuestion, Course, Edition, Rubric, Student, Submission, SubmissionStatus
@@ -705,6 +706,27 @@ async def test_create_generic_submission_converts_docx_to_pdf(client, minimal_do
     assert key.endswith(".pdf")
     assert client.fake_objects[key].startswith(b"%PDF")
     assert client.delayed_prepares == [(resp.json()["id"], client.default_llm_model_id)]
+
+
+@pytest.mark.parametrize("filename", ["answers.md", "ANSWERS.TXT"])
+async def test_create_generic_submission_accepts_text(client, filename):
+    """.md/.txt against a generic-document rubric: stored as a rendered PDF,
+    the text kept as the original (the worker reads its Markdown from it)."""
+    student_id = await _make_student(client)
+    course_id = await _make_course(client)
+    edition_id = (await client.post("/editions", json={"name": "2026/27"})).json()["id"]
+    rubric_id = await _make_rubric(client, course_id, edition_id, fmt=SubmissionFormat.GENERIC_DOCUMENT)
+
+    resp = await client.post(
+        "/submissions",
+        data={"student_id": student_id, "rubric_id": rubric_id},
+        files={"file": (filename, b"# Exercise 1\nMy answer", "text/plain")},
+    )
+    assert resp.status_code == 202, resp.text
+    body = resp.json()
+    assert client.fake_objects[body["file_object_key"]].startswith(b"%PDF")
+    assert body["original_object_key"].endswith("/original." + filename.rsplit(".", 1)[1].lower())
+    assert client.fake_objects[body["original_object_key"]] == b"# Exercise 1\nMy answer"
 
 
 async def test_converted_upload_keeps_original_for_provenance(client, minimal_docx):

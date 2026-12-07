@@ -7,7 +7,10 @@ structure telling which part answers which question. The flow is:
 0. A `.docx` upload is converted to PDF right away (`document_to_pdf`), so
    only a PDF is ever stored and everything below works on a PDF. The
    conversion goes through LibreOffice (a Gotenberg sidecar) when one is
-   configured, else PyMuPDF's own, much rougher Office support.
+   configured, else PyMuPDF's own, much rougher Office support. A `.md` or
+   `.txt` upload gets a plain monospace PDF (`text_to_pdf`) for viewing,
+   but its Markdown is the uploaded text itself (`convert_text`), never
+   read back off that PDF.
 1. `convert_pdf` turns the PDF into one Markdown document (pymupdf4llm)
    plus the images found in it, once, right after upload. Image references
    are rewritten to stable names (`![](img-0003.png)`), so each image sits
@@ -132,7 +135,12 @@ def document_to_pdf(
     support (`Document.convert_to_pdf`) is used -- it works, but lays tables
     out so poorly that pymupdf4llm then emits one cell per Markdown line. A
     configured-but-failing Gotenberg is an error, never a silent fallback:
-    that would quietly bring the poor output back."""
+    that would quietly bring the poor output back.
+
+    Plain text (`TEXT_EXTENSIONS`) never goes through either: it's laid out
+    here (`text_to_pdf`), and its Markdown is the text itself (`convert_text`)."""
+    if extension in TEXT_EXTENSIONS:
+        return text_to_pdf(text_to_markdown(data))
     if gotenberg_url:
         pdf = _gotenberg_to_pdf(data, extension, gotenberg_url, timeout)
     else:
@@ -191,6 +199,83 @@ def _check_has_pages(pdf: bytes, extension: str) -> None:
         raise DocumentConversionError(f"converting the {extension} file produced an unreadable PDF: {exc}") from exc
     if pages == 0:
         raise DocumentConversionError("the document has no pages")
+
+
+# --- Plain-text uploads (.md, .txt) ------------------------------------------
+#
+# The text already *is* the Markdown: converting it to PDF and back through
+# pymupdf4llm would only lose things (code indentation, Markdown syntax). So
+# the stored Markdown is the uploaded text (decoded and normalized), and the
+# PDF -- still the stored file, for the editor's viewer and downloads -- is a
+# plain monospace rendering of those exact lines. Laying it out here, line by
+# line, gives exact `page_start_lines` for free.
+
+TEXT_EXTENSIONS: frozenset[str] = frozenset({".md", ".txt"})
+
+_TEXT_PAGE = (595, 842)  # A4, points
+_TEXT_MARGIN = 50
+_TEXT_FONT_SIZE = 9
+_TEXT_LINE_HEIGHT = _TEXT_FONT_SIZE * 1.3
+_TEXT_COLUMNS = int((_TEXT_PAGE[0] - 2 * _TEXT_MARGIN) / (_TEXT_FONT_SIZE * 0.6))  # Courier: 0.6 em per char
+_TEXT_ROWS = int((_TEXT_PAGE[1] - 2 * _TEXT_MARGIN) / _TEXT_LINE_HEIGHT)
+_TAB_SIZE = 4
+
+
+def text_to_markdown(data: bytes) -> str:
+    """Decode an uploaded text file and normalize it the same way converted
+    PDF pages are (`_normalize_page`). UTF-8 (with or without BOM) or
+    UTF-16 with a BOM; anything else is read as Windows-1252, what a
+    Windows editor most likely saved it as."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", errors="replace")
+    else:
+        if b"\x00" in data:
+            raise DocumentConversionError("the file is not a text file")
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(_normalize_page(text))
+
+
+def _paginate_text(markdown: str) -> list[list[tuple[int, str]]]:
+    """Pages of `(markdown_line, row_text)` rows: tabs expanded, long lines
+    wrapped at `_TEXT_COLUMNS` (a wrapped line may continue on the next page)."""
+    pages: list[list[tuple[int, str]]] = [[]]
+    for number, line in enumerate(markdown.split("\n"), start=1):
+        line = line.expandtabs(_TAB_SIZE)
+        rows = [line[i : i + _TEXT_COLUMNS] for i in range(0, len(line), _TEXT_COLUMNS)] or [""]
+        for row in rows:
+            if len(pages[-1]) == _TEXT_ROWS:
+                pages.append([])
+            pages[-1].append((number, row))
+    return pages
+
+
+def text_to_pdf(markdown: str) -> bytes:
+    """Monospace PDF rendering of `markdown`'s lines (see above). Characters
+    the built-in Courier font lacks show as blanks -- the viewer only; the
+    Markdown keeps them."""
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        for rows in _paginate_text(markdown):
+            page = doc.new_page(width=_TEXT_PAGE[0], height=_TEXT_PAGE[1])
+            for i, (_line, row) in enumerate(rows):
+                if row.strip():
+                    y = _TEXT_MARGIN + (i + 1) * _TEXT_LINE_HEIGHT
+                    page.insert_text((_TEXT_MARGIN, y), row, fontname="cour", fontsize=_TEXT_FONT_SIZE)
+        return doc.tobytes(garbage=3, deflate=True)
+
+
+def convert_text(data: bytes) -> ConversionOutput:
+    """`convert_pdf`'s counterpart for a text upload (the original bytes, not
+    the PDF made from them): the text is the Markdown, page starts follow
+    `text_to_pdf`'s layout, no images."""
+    markdown = text_to_markdown(data)
+    page_start_lines = [rows[0][0] for rows in _paginate_text(markdown)]
+    return ConversionOutput(markdown=markdown, page_start_lines=page_start_lines)
 
 
 def convert_pdf(path: Path) -> ConversionOutput:
