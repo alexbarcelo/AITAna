@@ -1,15 +1,17 @@
 """LLM-assisted segmentation of a generic document submission.
 
 Given the Markdown a PDF was converted to (`extraction/generic_document.py`) and
-a rubric's questions, ask an LLM on which line each answer starts. The
+a rubric's questions, ask an LLM which lines hold each answer. The
 result is only a suggestion: the submission still waits for a professor to
 review it in the segmentation editor before anything is graded.
 
 The document is sent with every line numbered (`number_lines`) -- the same
 1-based line numbers segments are stored in, so the answer needs no fuzzy
-text matching to map back. The LLM picks start lines and, only when it
-sees dead lines between answers worth leaving out, an end line; otherwise
-the end is implicit (`resolve_segments`). The professor can refine either.
+text matching to map back. The LLM always gives both a start and an end
+line, and is steered to leave the question statement / heading out of the
+answer when the answer can be cleanly told apart from it (so it isn't
+graded as part of the answer). The sanitizer guarantees an explicit end on
+every placed segment. The professor can refine either.
 """
 
 from __future__ import annotations
@@ -34,19 +36,25 @@ each question of an assignment. The submission was converted from PDF to
 Markdown; the user message contains it with every line prefixed by its line
 number (`  42| text`). Images were replaced by `[image]`.
 
-For each question below, give the line number where the student's answer
-to that question starts. If the student restated the question or wrote a
-heading for it (e.g. "Exercise 3", "Answer 3"), the answer starts at that
-line. If the student did not answer a question at all, use null. Answers
-usually appear in order, but not always. Never give the same line to two
-questions.
+For each question below, give the first and the last line (inclusive) of
+the student's answer to that question. If the student did not answer a
+question at all, use null for both. Answers usually appear in order, but
+not always. Two answers must never share a line.
 
-An answer normally runs until the line before the next answer starts (or
-the end of the document), so leave the end line null. Only give an end
-line (the last line of the answer, inclusive) when there is content
-between this answer and the next one that belongs to no answer -- e.g.
-unrelated notes, a cover/annex section, or the rest of the document after
-the last answer. When in doubt, leave it null.
+Select only the student's answer itself. Submissions often repeat the
+question statement or put a heading before each answer (e.g. "Exercise 3",
+"3.", "Answer 3", or the statement copied from the assignment); leave those
+lines out: start on the first line after them, and end before the next
+question's heading or statement. Only do so when it is clean -- when the
+heading or statement sits on its own lines, clearly separate from the
+answer. If the answer begins on the same line as its heading, or the
+statement and the answer are interleaved, include those lines rather than
+cutting the answer.
+
+Likewise leave out content after the answer that belongs to no answer --
+e.g. unrelated notes, a cover/annex section, or the rest of the document
+after the last answer. Otherwise an answer ends on the line before the
+next answer's heading (or the next answer) starts.
 
 # Questions
 {questions}
@@ -67,7 +75,9 @@ def build_system_prompt(questions: list[Question]) -> str:
 
 def segmentation_schema(questions: list[Question]) -> type[BaseModel]:
     """One-off structured-output schema constraining `question_id` to this
-    rubric's ids -- same per-call trick as `grade_schema_for_scale`."""
+    rubric's ids -- same per-call trick as `grade_schema_for_scale`. Both
+    lines are required fields (nullable only for "not answered"), so the
+    model always states an end."""
     ids = tuple(q.id for q in questions)
     item = create_model(
         "AnswerStart",
@@ -75,10 +85,7 @@ def segmentation_schema(questions: list[Question]) -> type[BaseModel]:
         start_line=(int | None, Field(description="Line where the answer starts, or null if not answered.")),
         end_line=(
             int | None,
-            Field(
-                default=None,
-                description="Last line of the answer (inclusive). Null (the usual case) = up to the next answer.",
-            ),
+            Field(description="Last line of the answer (inclusive), or null if not answered."),
         ),
     )
     return create_model(
@@ -88,12 +95,14 @@ def segmentation_schema(questions: list[Question]) -> type[BaseModel]:
 
 
 async def suggest_segments(chat_model: BaseChatModel, markdown: str, questions: list[Question]) -> list[AnswerSegment]:
-    """Ask the LLM where each answer starts (and, optionally, ends).
-    Sanitizes the result instead of trusting it: out-of-range lines and a
-    line claimed twice become `None` for the later question, an end line
-    before its start, past the document or reaching into the next answer is
-    dropped (implicit end instead), and every question gets exactly one
-    segment -- so the suggestion always passes `validate_segments`."""
+    """Ask the LLM where each answer starts and ends.
+    Sanitizes the result instead of trusting it: out-of-range start lines and
+    a start line claimed twice become `None` for the later question. Every
+    placed segment gets an explicit end: a missing end, or one before its
+    start, past the document or reaching into the next answer, becomes the
+    line before the next answer's start (or the last line). Every question
+    gets exactly one segment -- so the suggestion always passes
+    `validate_segments`."""
     line_count = len(markdown.split("\n"))
     agent = create_agent(model=chat_model, tools=[], response_format=segmentation_schema(questions))
     start = time.perf_counter()
@@ -127,12 +136,12 @@ async def suggest_segments(chat_model: BaseChatModel, markdown: str, questions: 
     segments: list[AnswerSegment] = []
     for q in questions:
         start_line = starts[q.id]
-        end_line = by_id.get(q.id, (None, None))[1] if start_line is not None else None
-        if end_line is not None:
-            assert start_line is not None
-            next_start = next((s for s in placed if s > start_line), line_count + 1)
-            if not start_line <= end_line < next_start:
-                logger.info("Segmentation: discarding end line %s suggested for %s", end_line, q.id)
-                end_line = None
+        end_line = None
+        if start_line is not None:
+            last_possible = next((s for s in placed if s > start_line), line_count + 1) - 1
+            end_line = by_id.get(q.id, (None, None))[1]
+            if end_line is None or not start_line <= end_line <= last_possible:
+                logger.info("Segmentation: replacing end line %s suggested for %s by %s", end_line, q.id, last_possible)
+                end_line = last_possible
         segments.append(AnswerSegment(question_id=q.id, start_line=start_line, end_line=end_line))
     return segments

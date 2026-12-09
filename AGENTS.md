@@ -319,12 +319,15 @@ answer's span is a **segment**). Code: `grading/extraction/generic_document.py`
   a different PyMuPDF version could shift every line. Re-conversion
   (`_prepare`) therefore always drops the segments.
 - **Segment semantics.** `start_line=None` = "not answered" (graded blank,
-  via `grade_answer`'s short-circuit). `end_line=None` (the default, and what
-  the LLM is told to produce unless there are dead lines to skip) = up to
+  via `grade_answer`'s short-circuit). `end_line=None` (the default) = up to
   the line before the next segment's start, or EOF (`resolve_segments`). An
-  explicit `end_line` drops dead lines between answers; the LLM may suggest
-  one, `suggest_segments` discards it if it's before the start, past EOF or
-  reaches into the next answer. A question with no segment at
+  explicit `end_line` drops dead lines between answers. **An LLM suggestion
+  always has both**: the prompt asks for start and end, and steers the LLM
+  to leave a repeated question statement/heading out of the answer when it
+  sits cleanly on its own lines (so it isn't graded as answer text);
+  `suggest_segments` replaces a missing end, or one before the start, past
+  EOF or reaching into the next answer, by the line before the next start
+  (or the last line). A question with no segment at
   all = "not decided yet": `PUT .../segments` with `grade=true` refuses it
   (`422`), and the worker parks the submission back in
   `awaiting_segmentation` if a regrade finds one (e.g. the rubric gained a

@@ -100,8 +100,9 @@ A rubric fixes one `format` at creation time (default `pdf_form`):
   Markdown lines side by side) the professor clicks the line where each
   answer starts, and optionally where it ends to drop dead lines between
   answers. With **LLM-assisted segmentation** (an upload/batch option, or
-  "Suggest with LLM" in the editor) the active model proposes the start
-  lines first; it's only a suggestion, nothing is graded until the
+  "Suggest with LLM" in the editor) the active model proposes each
+  answer's start and end lines first (leaving out a repeated question
+  statement or heading when it cleanly can); it's only a suggestion, nothing is graded until the
   professor clicks "Save & grade". Each answer's Markdown (and, with
   `include_images`, its images) is what the grading LLM receives. A
   question's `field` is an optional hint for the LLM: the label the
