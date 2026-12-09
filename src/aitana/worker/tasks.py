@@ -460,7 +460,9 @@ async def decision_setup(session: AsyncSession) -> DecisionSetup:
     `DECISION_*` settings -- read when the grading run starts."""
     settings = get_settings()
     config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
-    return DecisionSetup.from_config(config.provider, config.model, settings.decision_timeout)
+    return DecisionSetup.from_config(
+        config.provider, config.model, settings.decision_timeout, configured_from=config.source
+    )
 
 
 def _rebuild_answers(

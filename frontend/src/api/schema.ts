@@ -1558,6 +1558,10 @@ export interface components {
             decided_at?: string | null;
             /** Error */
             error?: string | null;
+            /** Info */
+            info?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * GradeTrace

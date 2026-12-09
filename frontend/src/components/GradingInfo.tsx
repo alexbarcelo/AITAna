@@ -27,6 +27,7 @@ const KNOWN_KEYS = new Set([
   'provider',
   'model',
   'model_reported',
+  'configured_in',
   'reasoning_effort',
   'graded_at',
   'elapsed_seconds',
@@ -92,9 +93,10 @@ function InfoPopover({ label, children }: { label: string; children: ReactNode }
         </button>
       </TooltipTrigger>
       <TooltipContent
+        hideArrow
         side="bottom"
         align="end"
-        className="w-80 border bg-popover p-3 text-xs text-popover-foreground text-left shadow-lg [&>svg:last-child]:hidden"
+        className="w-80 border bg-popover p-3 text-xs text-popover-foreground text-left shadow-lg"
       >
         {children}
       </TooltipContent>
@@ -120,9 +122,10 @@ export function GradingInfoTooltip({ answer }: { answer: AnsweredQuestion }) {
   return <GradingDetailsTooltip info={info} />
 }
 
-/** The details popover for any `grading_info`-shaped dict -- an answer's, or
- * a submission's general feedback (`Submission.general_feedback.info`). */
-export function GradingDetailsTooltip({ info }: { info: Info }) {
+/** The details popover for any `grading_info`-shaped dict -- an answer's, a
+ * submission's general feedback (`Submission.general_feedback.info`) or a
+ * grading decision's (`GradeDecision.info`). */
+export function GradingDetailsTooltip({ info, label = 'Grading details' }: { info: Info; label?: string }) {
   const tokens = isRecord(info.tokens) ? info.tokens : {}
   const providerDetails = isRecord(info.provider_details) ? info.provider_details : {}
   const features = Array.isArray(info.features) ? info.features.map((f) => FEATURE_LABELS[String(f)] ?? String(f)) : []
@@ -132,11 +135,12 @@ export function GradingDetailsTooltip({ info }: { info: Info }) {
   const other = Object.entries(info).filter(([key]) => !KNOWN_KEYS.has(key))
 
   return (
-    <InfoPopover label="Grading details">
+    <InfoPopover label={label}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
         {info.provider != null && <Row label="provider">{formatValue(info.provider)}</Row>}
         {info.model != null && <Row label="model">{formatValue(info.model)}</Row>}
         {info.model_reported != null && <Row label="reported as">{formatValue(info.model_reported)}</Row>}
+        {info.configured_in != null && <Row label="configured in">{formatValue(info.configured_in)}</Row>}
         {/* Key present but null = no effort requested; key absent = graded before this was recorded. */}
         {'reasoning_effort' in info && (
           <Row label="reasoning effort">

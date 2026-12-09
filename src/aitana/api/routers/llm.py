@@ -127,7 +127,9 @@ async def load_decision_setup(session: AsyncSession) -> DecisionSetup:
     environment's), built once per grading run or request."""
     settings = get_settings()
     config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
-    return DecisionSetup.from_config(config.provider, config.model, settings.decision_timeout)
+    return DecisionSetup.from_config(
+        config.provider, config.model, settings.decision_timeout, configured_from=config.source
+    )
 
 
 async def require_llm_model(session: AsyncSession, model_id: int | None) -> LlmModel:

@@ -1,4 +1,5 @@
 import type { GradeDecision, GradingScale } from '../api/types'
+import { GradingDetailsTooltip } from './GradingInfo'
 import { gradeColor, prettifyLevel } from '../lib/gradeColor'
 import { orderedLevels } from '../lib/gradingScale'
 
@@ -23,11 +24,8 @@ export default function GradingDecisionPanel({ decision, scale }: { decision: Gr
             {decision.confidence != null && <> · {formatProbability(decision.confidence)} confidence</>}
           </span>
         )}
-        <span
-          className="ml-auto text-muted-foreground"
-          title={`${decision.provider} · ${decision.elapsed_seconds.toFixed(1)}s${decision.decided_at ? ` · ${new Date(decision.decided_at).toLocaleString()}` : ''}`}
-        >
-          {decision.model}
+        <span className="ml-auto flex items-center">
+          <GradingDetailsTooltip info={decisionInfo(decision)} label="Grading decision details" />
         </span>
       </div>
       {decision.error ? (
@@ -66,6 +64,29 @@ export default function GradingDecisionPanel({ decision, scale }: { decision: Gr
       )}
     </div>
   )
+}
+
+/** `decision.info` (provider, model, tokens, cost, time, where the decision
+ * model was configured, ...), or -- for a decision made before that was
+ * recorded -- the same shape rebuilt from its own fields. */
+function decisionInfo(decision: GradeDecision): Record<string, unknown> {
+  if (decision.info && Object.keys(decision.info).length > 0) return decision.info
+  const usage = decision.usage ?? {}
+  const tokens = Object.fromEntries(
+    [
+      ['input', usage.input_tokens],
+      ['output', usage.output_tokens],
+      ['total', usage.total_tokens],
+    ].filter(([, v]) => typeof v === 'number'),
+  )
+  return {
+    provider: decision.provider,
+    model: decision.model,
+    elapsed_seconds: decision.elapsed_seconds,
+    ...(decision.decided_at ? { graded_at: decision.decided_at } : {}),
+    ...(Object.keys(tokens).length ? { tokens } : {}),
+    ...(typeof usage.cost === 'number' ? { cost: usage.cost } : {}),
+  }
 }
 
 function formatProbability(p: number): string {

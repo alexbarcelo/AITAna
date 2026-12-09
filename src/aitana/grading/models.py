@@ -181,6 +181,11 @@ class GradeDecision(BaseModel):
     elapsed_seconds: float = 0.0
     decided_at: datetime | None = None
     error: str | None = None
+    # Compact audit info in the same sparse shape as
+    # `AnsweredQuestion.grading_info` (provider, model, tokens, cost, time,
+    # where the decision model was configured, ...), for the frontend's info
+    # tooltip. `None` on decisions made before it was recorded.
+    info: dict[str, Any] | None = None
 
 
 def grade_schema_for_scale(grading_scale: list[GradingLevel]) -> type[BaseModel]:

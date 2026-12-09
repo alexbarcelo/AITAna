@@ -93,11 +93,14 @@ async def decide_level(
     grading_scale: list[GradingLevel],
     *,
     rubric_context: str | None = None,
+    configured_from: str | None = None,
 ) -> GradeDecision:
     """Ask the decision model for the level, given the LLM's feedback (not
-    its level, recorded as `llm_level` only)."""
+    its level, recorded as `llm_level` only). `configured_from` (`"saved"`
+    / `"environment"`) is recorded in `info` as provenance."""
     decision = GradeDecision(provider=provider, model=decision_model.model, llm_level=llm_grade.level)
     start = time.perf_counter()
+    response = None
     try:
         response = await decision_model.ainvoke(
             {
@@ -125,12 +128,73 @@ async def decide_level(
         decision.error = str(exc) or type(exc).__name__
     decision.elapsed_seconds = time.perf_counter() - start
     decision.decided_at = datetime.now(UTC)
+    decision.info = decision_info(
+        decision, configured_model=decision_model.model, response=response, configured_from=configured_from
+    )
     return decision
 
 
-def failed_decision(provider: str, model: str, llm_level: str, error: str) -> GradeDecision:
+_CONFIGURED_FROM_LABELS = {"saved": "Settings > Models", "environment": "server settings (DECISION_*)"}
+
+
+def decision_info(
+    decision: GradeDecision,
+    *,
+    configured_model: str,
+    response: Any = None,
+    configured_from: str | None = None,
+) -> dict[str, Any]:
+    """Compact audit info for one decision, the same sparse shape as
+    `grading.build_grading_info` (`provider`, `model`, `model_reported`,
+    `graded_at`, `elapsed_seconds`, `tokens`, `cost`, `provider_details`),
+    so the frontend's grading-details tooltip renders it unchanged. Keys are
+    only present when there's something to say."""
+    info: dict[str, Any] = {
+        "provider": decision.provider,
+        "model": configured_model,
+        "graded_at": (decision.decided_at or datetime.now(UTC)).isoformat(),
+        "elapsed_seconds": round(decision.elapsed_seconds, 3),
+    }
+    if configured_from in _CONFIGURED_FROM_LABELS:
+        info["configured_in"] = _CONFIGURED_FROM_LABELS[configured_from]
+    if decision.model and decision.model != configured_model:
+        info["model_reported"] = decision.model
+    usage = decision.usage or {}
+    counts = {
+        "input": usage.get("input_tokens"),
+        "output": usage.get("output_tokens"),
+        "total": usage.get("total_tokens"),
+        **(usage.get("input_token_details") or {}),
+        **(usage.get("output_token_details") or {}),
+    }
+    tokens = {k: v for k, v in counts.items() if isinstance(v, int) and not isinstance(v, bool)}
+    if tokens and "total" not in tokens and {"input", "output"} <= tokens.keys():
+        tokens["total"] = tokens["input"] + tokens["output"]
+    if tokens:
+        info["tokens"] = tokens
+    if isinstance(cost := usage.get("cost"), int | float):
+        info["cost"] = cost
+    details: dict[str, Any] = {}
+    if (request_id := getattr(response, "request_id", None)) is not None:
+        details["request_id"] = request_id
+    if decision.confidence is not None:
+        details["confidence"] = round(decision.confidence, 4)
+    if decision.error:
+        details["error"] = decision.error
+    if details:
+        info["provider_details"] = details
+    return info
+
+
+def failed_decision(
+    provider: str, model: str, llm_level: str, error: str, *, configured_from: str | None = None
+) -> GradeDecision:
     """A decision that couldn't even be attempted (no usable decision model)."""
-    return GradeDecision(provider=provider, model=model, llm_level=llm_level, error=error, decided_at=datetime.now(UTC))
+    decision = GradeDecision(
+        provider=provider, model=model, llm_level=llm_level, error=error, decided_at=datetime.now(UTC)
+    )
+    decision.info = decision_info(decision, configured_model=model, configured_from=configured_from)
+    return decision
 
 
 def final_grade(llm_grade: Grade, decision: GradeDecision | None) -> Grade:
@@ -153,14 +217,19 @@ class DecisionSetup:
     model_name: str
     model: BaseDecisionModel | None = None
     error: str | None = None
+    # Where the configuration came from ("saved" / "environment"), recorded
+    # on every decision's `info` as provenance.
+    configured_from: str | None = None
 
     @classmethod
-    def from_config(cls, provider: str | None, model: str | None, timeout: float = 60.0) -> DecisionSetup:
-        """Build from the `DECISION_*` settings (passed in: this module
+    def from_config(
+        cls, provider: str | None, model: str | None, timeout: float = 60.0, *, configured_from: str | None = None
+    ) -> DecisionSetup:
+        """Build from the resolved configuration (passed in: this module
         reads no configuration itself)."""
         from .llm import decision_provider_unavailable_reason, get_decision_model
 
-        setup = cls(provider=provider or "", model_name=model or "")
+        setup = cls(provider=provider or "", model_name=model or "", configured_from=configured_from)
         if (reason := decision_provider_unavailable_reason(provider, model)) is not None:
             setup.error = f"Decision model unavailable: {reason}"
             return setup
@@ -181,7 +250,11 @@ class DecisionSetup:
     ) -> GradeDecision:
         if self.model is None:
             return failed_decision(
-                self.provider, self.model_name, llm_grade.level, self.error or "Decision model unavailable"
+                self.provider,
+                self.model_name,
+                llm_grade.level,
+                self.error or "Decision model unavailable",
+                configured_from=self.configured_from,
             )
         return await decide_level(
             self.model,
@@ -191,4 +264,5 @@ class DecisionSetup:
             llm_grade,
             grading_scale,
             rubric_context=rubric_context,
+            configured_from=self.configured_from,
         )

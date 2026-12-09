@@ -731,7 +731,14 @@ case the LLM made in its feedback, not a yes/no check of the LLM's level.
 `AnsweredQuestion.grade` holds that final grade, `AnsweredQuestion.decision`
 (`GradeDecision`, JSONB, no migration) how it was reached: `choice`,
 `probabilities` over every level, `confidence`, `llm_level`, `usage`,
-`decided_at`, or `error`.
+`decided_at`, or `error`, plus `info`: audit/provenance in the same sparse
+shape as `AnsweredQuestion.grading_info` (`decision.decision_info`:
+provider, configured model, `model_reported` when the provider names
+another, `configured_in` -- Settings > Models or the `DECISION_*` settings,
+from `DecisionSetup.configured_from` --, `tokens`, `cost`, time, and
+`provider_details` with the request id, confidence or error), so the
+panel's ⓘ reuses `GradingDetailsTooltip`. Decisions recorded before `info`
+existed get it rebuilt client-side from their own fields.
 
 - **LangChain interface**: `langchain_core.decisions` (`BaseDecisionModel`,
   `Choice`, `ClassifierResponse`; added in `langchain` 1.5 / `langchain-core`
@@ -802,7 +809,8 @@ case the LLM made in its feedback, not a yes/no check of the LLM's level.
   grade stays on top. A newer `decided_at` marks the general feedback stale
   (`GeneralFeedbackEditor.tsx`), like a manual edit.
 - **UI**: `components/GradingDecisionPanel.tsx` (per-level probability bars
-  in `GradeBadge`'s colors, the LLM's proposal marked) inside
+  in `GradeBadge`'s colors, the LLM's proposal marked, an ⓘ with the
+  decision's `info`) inside
   `AnswerGradeEditor`, so it's on the submission page and in the grid's
   cell modal, and in the rubric page's "Test this question" panel.
 
