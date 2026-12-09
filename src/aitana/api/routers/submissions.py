@@ -23,7 +23,7 @@ from ...db import (
     SubmissionStatus,
 )
 from ...db.session import get_session
-from ...grading.decision import DecisionSetup, final_grade
+from ...grading.decision import final_grade
 from ...grading.extraction import (
     FORMAT_FILE_INFO,
     SEGMENTED_FORMATS,
@@ -55,7 +55,7 @@ from ..feedback_export import (
     render_general_feedback_csv,
 )
 from ..schemas import SubmissionOut
-from .llm import MODEL_ID_QUERY, decision_model_status, require_llm_model
+from .llm import MODEL_ID_QUERY, decision_model_status, load_decision_setup, require_llm_model
 
 logger = logging.getLogger(__name__)
 
@@ -504,7 +504,7 @@ async def reevaluate_grading_decision(
         raise HTTPException(status_code=422, detail="This answer has no LLM grade to decide on -- regrade it first")
     if not answer.student_answer.strip() and not answer.image_count:
         raise HTTPException(status_code=422, detail="Blank answers get the blank level without a decision")
-    status = decision_model_status()
+    status = await decision_model_status(session)
     if not status.available:
         raise HTTPException(status_code=422, detail=f"No usable decision model: {status.unavailable_reason}")
 
@@ -516,8 +516,7 @@ async def reevaluate_grading_decision(
     llm_grade = Grade(
         level=answer.decision.llm_level if answer.decision else answer.grade.level, feedback=answer.grade.feedback
     )
-    settings = get_settings()
-    setup = DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+    setup = await load_decision_setup(session)
     decision = await setup.decide(
         question,
         answer.student_answer,

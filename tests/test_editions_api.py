@@ -73,3 +73,43 @@ async def test_edition_is_reusable_across_different_courses(client):
     # Still exactly one edition -- not two "2026/27"s.
     resp = await client.get("/editions")
     assert [e["id"] for e in resp.json()] == [edition_id]
+
+
+async def test_update_edition(client):
+    created = (await client.post("/editions", json={"name": "2026/27"})).json()
+    resp = await client.put(f"/editions/{created['id']}", json={"name": "Fall 2026"})
+    assert resp.status_code == 200
+    assert resp.json() | {"id": None, "created_at": None} == {
+        "id": None,
+        "created_at": None,
+        "name": "Fall 2026",
+        "slug": "fall_2026",
+    }
+
+
+async def test_update_edition_slug_conflict(client):
+    await client.post("/editions", json={"name": "2026/27"})
+    other = (await client.post("/editions", json={"name": "2027/28"})).json()
+    resp = await client.put(f"/editions/{other['id']}", json={"name": "2027/28", "slug": "2026_27"})
+    assert resp.status_code == 409
+
+
+async def test_update_edition_not_found(client):
+    resp = await client.put("/editions/999999999", json={"name": "X"})
+    assert resp.status_code == 404
+
+
+async def test_delete_edition(client):
+    created = (await client.post("/editions", json={"name": "2026/27"})).json()
+    assert (await client.delete(f"/editions/{created['id']}")).status_code == 204
+    assert (await client.get(f"/editions/{created['id']}")).status_code == 404
+
+
+async def test_delete_edition_blocked_by_submissions(client):
+    from .factories import make_edition, make_submission
+
+    edition = await make_edition(client.db, "2026_27")
+    await make_submission(client.db, edition=edition)
+    resp = await client.delete(f"/editions/{edition.id}")
+    assert resp.status_code == 409
+    assert "1 submission(s)" in resp.json()["detail"]

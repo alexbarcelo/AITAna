@@ -80,6 +80,8 @@ code that touches either.
   "Grading traces".
 - **`LlmModel`** / **`FavoriteLlmModel`** (`llm_models`,
   `favorite_llm_models`) -- see "Choosing the grading model".
+- **`DecisionModelSetting`** (`decision_model_settings`) -- at most one row,
+  the decision model chosen in the UI; see "The grading decision".
 
 **Deletes.** Foreign keys are `ON DELETE RESTRICT`, except
 `grading_traces.submission_id` and `favorite_llm_models.llm_model_id`
@@ -250,7 +252,7 @@ answer's span is a **segment**). Code: `grading/extraction/generic_document.py`
 (pure: conversion, segment validation/slicing), `grading/segmentation.py`
 (LLM suggestion), `worker/tasks.py` (`prepare_submission`,
 `suggest_segments_task`, the `SEGMENTED_FORMATS` branches),
-`api/routers/submissions.py` (bottom section), `pages/SegmentationEditorPage.tsx`.
+`api/routers/submissions.py` (bottom section), `views/SegmentationEditorPage.tsx`.
 
 - **`.docx` is converted to PDF at upload, in the API request**
   (`generic_document.document_to_pdf`). Which extra extensions a format accepts is
@@ -359,8 +361,8 @@ answer's span is a **segment**). Code: `grading/extraction/generic_document.py`
   Tesseract. A half-installed Tesseract (binary, no language data) makes
   conversion *raise*, so `_to_markdown_chunks` retries once with
   `use_ocr=False`. The Docker image has no Tesseract (no OCR, no failure).
-- **Editor** (`/submissions/:id/segments`, full-width -- `App.tsx` drops
-  the `max-w-5xl` shell for that route): PDF in an iframe (`GET
+- **Editor** (`/submissions/:id/segments`, full-width -- `components/shell/AppShell.tsx` drops
+  the `max-w-7xl` container for that route): PDF in an iframe (`GET
   .../file?inline=true#page=N`, remounted on page change since viewers only
   honour `#page` on load -- no pdf.js dependency), Markdown lines tinted per
   segment. Click = start of the active question (then moves on to the next
@@ -752,11 +754,25 @@ case the LLM made in its feedback, not a yes/no check of the LLM's level.
     Docker image**, same as `anthropic`: add `--extra google` to both `uv
     sync` lines to use it there.
   - TypeSafe (Jev) deliberately not supported (product decision).
-- **Configuration is settings, not the `LlmModel` registry**:
-  `DECISION_PROVIDER`, `DECISION_MODEL` (no default), `DECISION_TIMEOUT`.
-  One decision model per deployment; `GET /llm/decision-model` reports it
-  (`decision_model_status`). `DecisionSetup.from_config` builds it once per
-  grading run or request; `grading/decision.py` itself reads no settings.
+- **Configuration: chosen in the UI, else settings -- never the `LlmModel`
+  registry** (decision models aren't chat models). One decision model per
+  deployment. Settings > Models saves it as the single
+  `DecisionModelSetting` row (`decision_model_settings`, `scope` unique,
+  always `DEPLOYMENT_SCOPE`): `PUT /llm/decision-model` (`{provider,
+  model}`; `422` for an unknown/unusable provider or a blank model),
+  `DELETE` forgets it. While no row exists, `DECISION_PROVIDER`/
+  `DECISION_MODEL` (no default) apply. `DECISION_TIMEOUT` is always a
+  setting. `db.resolve_decision_config` does that precedence, with the
+  environment values passed in by the caller (so tests can patch one
+  `get_settings`); `GET /llm/decision-model` reports the result plus its
+  `source` (`saved`/`environment`) and the environment fallback, `GET
+  /llm/decision-providers` the providers (`DECISION_PROVIDER_REQUIREMENTS`,
+  same package + key rule as chat providers). Credentials stay in the
+  environment either way. The API's `load_decision_setup` (test-answer,
+  re-evaluate) and the worker's `decision_setup` re-read the choice for
+  every grading run or request, so a change applies to gradings started
+  after it; `DecisionSetup.from_config` builds the model and
+  `grading/decision.py` itself reads no configuration.
 - **Never fatal, never silent**: `decide_level` catches everything into
   `GradeDecision.error`, and an unusable configuration records its reason
   on every decision. The grade then keeps the LLM's level, and the UI marks
@@ -877,8 +893,8 @@ the environment, but the models themselves are registered from the UI.
   localhost if called directly). `GET /llm/providers` reports every
   provider with a reason; the frontend only offers available ones.
 - **Active vs. default**: the *active* model is a per-browser choice
-  (`frontend/src/lib/activeModel.ts`, localStorage), falling back to the
-  default. Every grading-triggering endpoint (`POST /submissions`, `POST
+  (`frontend/src/lib/activeModel.ts`, localStorage; set from the Models
+  page's "Use in this browser"), falling back to the default. Every grading-triggering endpoint (`POST /submissions`, `POST
   /batches`, the three regrade endpoints, the segmentation suggestion
   endpoints, `POST /rubrics/{id}/test-answer`) takes `?model_id=` (a query
   param so multipart and JSON endpoints share one shape, `MODEL_ID_QUERY`),
@@ -1136,8 +1152,8 @@ deletes freely.
 rubric_id`), shown on the rubric list/detail pages as a link to
 `/?rubric_id=...`.
 
-The frontend (`RubricDetailPage.tsx`) exposes this as a "Delete" button next
-to "Edit", behind a native `confirm()` -- there's no undo, and a `409` here
+The frontend (`RubricDetailPage.tsx`'s overflow menu, and the Rubrics list's
+row menu) exposes this as "Delete", behind a confirmation dialog -- there's no undo, and a `409` here
 means "go deal with the submissions/batches first," not "retry."
 
 ### Interactively testing a rubric (`POST /rubrics/{id}/test-answer`)
@@ -1169,7 +1185,8 @@ Two things worth knowing if you touch this:
 
 ## Deleting students, submissions and batches
 
-All behind a native `confirm()` naming what's deleted, same as rubrics.
+All behind a confirmation dialog (`useConfirm`, `components/ConfirmDialog.tsx`)
+naming what's deleted, same as rubrics.
 
 - **`DELETE /students/{id}`**: `409` if any submission is linked to the
   student (counted first, for the message; the FK would refuse anyway).
@@ -1182,13 +1199,13 @@ All behind a native `confirm()` naming what's deleted, same as rubrics.
   worker would otherwise keep working on a submission whose file is gone.
   `force` exists for lost jobs; a worker still running on a force-deleted
   submission notices on its next commit and stops (see "Database layer
-  rules"). The UI (`DeleteSubmissionButton.tsx`) sends `force` when the
-  user confirms deleting an in-progress submission.
+  rules"). The UI (`useDeleteSubmissionAction` in `SubmissionActions.tsx`) sends
+  `force` when the user confirms deleting an in-progress submission.
 - **`DELETE /batches/{id}`** deletes the batch *and* all its submissions
   (same helpers, `delete_submissions`/`guard_not_in_progress`),
   all-or-nothing on the in-progress check. The UI tries without `force` and,
   on `409`, asks again before retrying with it (`ApiError.status` in
-  `hooks.ts`).
+  `hooks.ts`; `useBatchActions` in `views/BatchesPage.tsx`).
 
 ## Batch student import (`api/routers/students.py`)
 
@@ -1357,11 +1374,17 @@ per subfolder in the zip, each enqueued for grading immediately, same as
 
 ## Courses, editions and filtering submissions
 
-Courses and editions are creation-only, same `409`-on-duplicate-slug shape
-as rubrics. `POST /courses` takes just `name` (+ optional `slug`). `POST
-/editions` takes only `name` (+ optional `slug`, defaulting to
-`slugify(name)`) -- **no `course_id`**, since editions are global (see "Data
-model" above). `slugify("2026/27")` is `2026_27`, a YAML footgun -- see
+Same `409`-on-duplicate-slug shape as rubrics. `POST /courses` takes just
+`name` (+ optional `slug`). `POST /editions` takes only `name` (+ optional
+`slug`, defaulting to `slugify(name)`) -- **no `course_id`**, since editions
+are global (see "Data model" above). `PUT /courses/{id}` / `PUT
+/editions/{id}` take the same body (a blank slug is re-derived from the
+name; `409` only against a *different* row's slug -- renaming a slug changes
+which YAML `course_slug:`/`edition_slug:` values resolve to it). `DELETE`
+refuses with `409` while anything references the row: a course with rubrics,
+an edition used by rubrics, submissions or batches (counted per kind, for
+the message). `PUT /students/{id}` (database id) edits a roster entry,
+`409` if the new `student_id` belongs to another student. `slugify("2026/27")` is `2026_27`, a YAML footgun -- see
 `_require_yaml_string` in "Creating rubrics".
 
 `GET /submissions` filters (`student_id`, `rubric_id`, `course_id`,
@@ -1635,6 +1658,55 @@ Check the examples still validate after such a change (load each through
   `types.ts`, and the grading-scale helpers in `lib/gradingScale.ts`
   (mirroring `grading/models.py`'s).
 
+## Frontend UI conventions (`frontend/`)
+
+Next.js App Router + shadcn/ui (new-york, `src/components/ui/`, generated by
+the shadcn CLI -- edit them like our own code, they're vendored). Routes in
+`src/app/**/page.tsx` are thin server wrappers (metadata + `Suspense`, which
+`useSearchParams` needs) around client components in `src/views/` -- **not**
+`src/pages/`, which Next would treat as the Pages Router.
+
+- **Layout**: `components/shell/AppShell.tsx` -- a collapsible sidebar
+  (`AppSidebar.tsx`: Grading / Setup / Settings groups) and a slim top bar
+  (sidebar toggle). The active grading model and the decision model are
+  chosen only on Settings > Models (`views/ModelsPage.tsx`), not in the
+  chrome. Every page starts with `PageHeader` (breadcrumbs,
+  title, description, the primary action top-right, extra actions in a `⋯`
+  menu).
+- **Tables** all go through `components/DataTable.tsx`, one convention:
+  1. a row with a detail page is clickable as a whole (`rowHref`; ctrl/cmd
+     opens a new tab), and its primary cell is a real `<Link>`
+     (`PrimaryCell`) for keyboard/middle-click. Rows without one get no hover
+     affordance. A row's click ignores clicks on anything interactive inside
+     it;
+  2. **every per-row action lives in the trailing `⋯` menu**
+     (`RowActions.tsx`) -- no loose buttons in cells; destructive items go
+     last, after a separator. Detail pages reuse the same item lists
+     (`SubmissionActions`, `batchActionItems`);
+  3. a link to another record inside a cell uses the `.link` class; plain
+     text is never colored;
+  4. search box, sortable columns, skeleton rows, empty state.
+- **Confirmations** use `useConfirm()` (`components/ConfirmDialog.tsx`, an
+  `AlertDialog`), never `window.confirm`. **Mutation results** are `sonner`
+  toasts, error text via `errorMessage(err)` (`api/hooks.ts`, which also
+  flattens FastAPI's 422 lists). Small create/edit forms are dialogs; rubric
+  create/edit are pages (`/rubrics/new`, `/rubrics/[id]/edit`).
+- **Filters live in the URL** (`lib/searchParams.ts`'s `useQueryParams`), so a
+  filtered list is a shareable link -- other pages link into them (e.g.
+  `/?batch_id=`, `/rubrics?course_id=`).
+- **Theme** (`src/app/globals.css`): shadcn tokens for light and dark
+  (`next-themes`, system default, toggle in the sidebar footer). Navy
+  `#0A2A4F` is the base (light foreground, dark surfaces, the sidebar in
+  both themes); primary is blue `#0076CF` in light and soft blue `#66ADE2`
+  with navy text in dark (the darker blue fails contrast on navy); `#8494A7`
+  only for graphics, never text. Extra tokens: `success`, `warning`,
+  `link`. Use tokens (`text-muted-foreground`, `bg-warning-soft`, ...), not
+  raw Tailwind palette colors -- exceptions: the grade ramp
+  (`lib/gradeColor.ts`) and the segmentation editor's categorical colors.
+  Fonts are self-hosted via `@fontsource` (no network at build): Montserrat
+  700 for headings (`font-heading`: h1/h2, card and dialog titles), Roboto
+  for everything else, Roboto Mono for code/ids.
+
 ## Grading internals (`src/aitana/grading/`)
 
 See file docstrings for the mechanics:
@@ -1807,21 +1879,27 @@ can't.
   upgrade head`) on the api Deployment, so a pod only serves on the schema
   its code expects; concurrent replicas serialize on the advisory lock in
   `migrations/env.py`.
-- **The frontend image proxies `/api/`.** In production the frontend is nginx
-  (`frontend/nginx/default.conf.template`). It serves `dist/` and
-  reverse-proxies `/api/` to `aitana-api` with the prefix stripped, so FastAPI
-  routes stay at the root (no `root_path`). `VITE_API_URL=/api` is a *build arg*
-  with that default, deliberately not per-deployment config: a same-origin
-  path makes one image work everywhere, and the Ingress is a single rule with
-  no controller-specific rewrites. The nginx template is rendered by the base
-  image's envsubst entrypoint, and `NGINX_ENVSUBST_FILTER` restricts
-  substitution to `API_UPSTREAM`/`MAX_BODY_SIZE` so nginx's own `$uri`/`$host`
-  survive. If you add an endpoint that streams or takes very long, check
-  `proxy_read_timeout` (300s) and, on the Ingress, the matching annotations.
-- **`frontend/Dockerfile` is multi-stage.** `target: dev` (the Vite dev
-  server) is what `docker-compose.yml` builds; the default last stage is the
-  production nginx image. Building without `--target` gives you nginx, not
-  Vite.
+- **The frontend image proxies `/api/`.** The frontend is a Next.js app
+  (App Router) built with `output: 'standalone'` and run as a plain Node
+  server (`node server.js`, uid 10001, port 8080). Every `/api/*` request is
+  forwarded by a route handler, `frontend/src/app/api/[...path]/route.ts`,
+  to `API_UPSTREAM` with the prefix stripped, so FastAPI routes stay at the
+  root (no `root_path`). The client always calls the same-origin `/api`
+  (`src/api/client.ts`), so one image works everywhere and the Ingress is a
+  single rule with no controller-specific rewrites. A route handler, not
+  `next.config` rewrites, on purpose: rewrites are resolved at *build* time
+  (the upstream would be baked into the image) and their proxy times out
+  after 30 s, while `test-answer` and `.docx` conversion are synchronous and
+  can take minutes. The handler reads `API_UPSTREAM` at runtime, streams the
+  request and response bodies both ways (uploads and downloads never sit in
+  memory whole), keeps `Content-Disposition`, drops hop-by-hop headers and
+  uses an undici `Agent` with 15-minute timeouts. It has no body-size limit:
+  the Ingress's annotations are the cap. If you add an endpoint that takes
+  very long, check those annotations (300 s in the example).
+- **`frontend/Dockerfile` is multi-stage.** `target: dev` (`next dev` on port
+  3000) is what `docker-compose.yml` builds; the default last stage is the
+  production standalone server. Building without `--target` gives you the
+  production image, not the dev server.
 - **The backend image runs as uid 10001**, so it fits clusters that enforce
   `runAsNonRoot`. `HOME`/`DENO_DIR` point inside `/app`, and the Deno/Pyodide
   warmup runs *as that user*, so its cache is readable at runtime. `/app` and
@@ -1839,7 +1917,7 @@ can't.
   root into the image. If the image needs a new top-level file (as
   `alembic.ini` does), add an `!` line for it.
 - **Resource names are fixed** (`aitana-api`, `aitana-redis`, ...), with no
-  `namePrefix`: nginx's `API_UPSTREAM` default and `base/config.env`'s
+  `namePrefix`: the frontend's `API_UPSTREAM` default and `base/config.env`'s
   `REDIS_URL`/`GOTENBERG_URL` are written against them.
 - **Multi-arch CI on native runners.** Each image is built once per platform
   (amd64 on `ubuntu-24.04`, arm64 on `ubuntu-24.04-arm`), pushed by digest,

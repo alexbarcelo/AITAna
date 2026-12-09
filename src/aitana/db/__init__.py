@@ -2,11 +2,15 @@
 (`session.py`) and the small query helpers shared by the API and the
 worker."""
 
+from dataclasses import dataclass
+from typing import Literal
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import (
     BATCH_LOADS,
+    DEPLOYMENT_SCOPE,
     GLOBAL_USER_KEY,
     RUBRIC_LOADS,
     SUBMISSION_LOADS,
@@ -15,6 +19,7 @@ from .models import (
     Batch,
     BatchType,
     Course,
+    DecisionModelSetting,
     Edition,
     FavoriteLlmModel,
     GradingTrace,
@@ -47,13 +52,45 @@ async def resolve_llm_model(session: AsyncSession, model_id: int | None) -> LlmM
     return model
 
 
+@dataclass(frozen=True)
+class DecisionConfig:
+    """Which decision model grades: `source` says where it came from --
+    `"saved"` (chosen in the UI, `DecisionModelSetting`), `"environment"`
+    (the `DECISION_*` settings), or `None` (neither: no decision model)."""
+
+    provider: str | None
+    model: str | None
+    source: Literal["saved", "environment"] | None
+
+
+async def get_decision_setting(session: AsyncSession) -> DecisionModelSetting | None:
+    return await session.scalar(select(DecisionModelSetting).where(DecisionModelSetting.scope == DEPLOYMENT_SCOPE))
+
+
+async def resolve_decision_config(
+    session: AsyncSession, env_provider: str | None, env_model: str | None
+) -> DecisionConfig:
+    """The saved decision model, else the environment's (passed in by the
+    caller, from its settings)."""
+    if (saved := await get_decision_setting(session)) is not None:
+        return DecisionConfig(saved.provider, saved.model, "saved")
+    if env_provider or env_model:
+        return DecisionConfig(env_provider or None, env_model or None, "environment")
+    return DecisionConfig(None, None, None)
+
+
 async def favorite_model_ids(session: AsyncSession, user_key: str = GLOBAL_USER_KEY) -> set[int]:
     rows = await session.scalars(select(FavoriteLlmModel.llm_model_id).where(FavoriteLlmModel.user_key == user_key))
     return set(rows)
 
 
 __all__ = [
+    "get_decision_setting",
+    "resolve_decision_config",
     "BATCH_LOADS",
+    "DEPLOYMENT_SCOPE",
+    "DecisionConfig",
+    "DecisionModelSetting",
     "GLOBAL_USER_KEY",
     "RUBRIC_LOADS",
     "SUBMISSION_LOADS",

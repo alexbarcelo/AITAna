@@ -1,53 +1,52 @@
-import { useState } from 'react'
-import { useSetSubmissionLabel } from '../api/hooks'
+'use client'
 
-/**
- * Icon button + dialog for renaming a labelled submission's `label`
- * (e.g. fixing a typo in a group name). Same pencil icon and modal shell
- * as `MatchStudentDialog`, which it replaces on labelled submissions.
- */
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { errorMessage, useSetSubmissionLabel } from '../api/hooks'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+/** Renames a labelled submission's `label` (e.g. a typo in a group name). */
 export default function RenameLabelDialog({
   submissionId,
   currentLabel,
+  open,
+  onOpenChange,
 }: {
   submissionId: number
   currentLabel: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
-
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title="Rename identifier"
-        className="inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-      >
-        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4">
-          <path
-            d="M14.166 2.5a1.18 1.18 0 0 1 1.667 1.667l-8.75 8.75-2.5.833.833-2.5z"
-            stroke="currentColor"
-            strokeWidth="1.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
-      {open && (
-        <RenameLabelModal submissionId={submissionId} currentLabel={currentLabel} onClose={() => setOpen(false)} />
-      )}
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {/* Remounted on every open, so the field starts from the current label. */}
+        {open && (
+          <RenameForm submissionId={submissionId} currentLabel={currentLabel} onDone={() => onOpenChange(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 
-function RenameLabelModal({
+function RenameForm({
   submissionId,
   currentLabel,
-  onClose,
+  onDone,
 }: {
   submissionId: number
   currentLabel: string
-  onClose: () => void
+  onDone: () => void
 }) {
   const setLabel = useSetSubmissionLabel()
   const [label, setLabelText] = useState(currentLabel)
@@ -56,45 +55,37 @@ function RenameLabelModal({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!trimmed) return
-    if (trimmed === currentLabel) return onClose()
-    setLabel.mutate({ submissionId, label: trimmed }, { onSuccess: onClose })
+    if (trimmed === currentLabel) return onDone()
+    setLabel.mutate(
+      { submissionId, label: trimmed },
+      { onSuccess: onDone, onError: (err) => toast.error(errorMessage(err, 'Failed to rename.')) },
+    )
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm overflow-hidden rounded-lg bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-4">
-          <h2 className="text-sm font-medium text-slate-900">Rename identifier</h2>
-          <input
-            autoFocus
-            value={label}
-            onChange={(e) => setLabelText(e.target.value)}
-            placeholder="e.g. Group 3"
-            className="mt-2 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-          />
-          {setLabel.isError && <p className="mt-2 text-sm text-red-600">Failed to rename.</p>}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-slate-200 p-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={!trimmed || setLabel.isPending}
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {setLabel.isPending ? 'Saving...' : 'Save'}
-          </button>
-        </div>
-      </form>
-    </div>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>Rename identifier</DialogTitle>
+        <DialogDescription>The label this submission is shown under (e.g. a group name).</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-2">
+        <Label htmlFor="submission-label">Label</Label>
+        <Input
+          id="submission-label"
+          autoFocus
+          value={label}
+          onChange={(e) => setLabelText(e.target.value)}
+          placeholder="e.g. Group 3"
+        />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!trimmed || setLabel.isPending}>
+          {setLabel.isPending ? 'Saving...' : 'Save'}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

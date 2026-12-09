@@ -32,3 +32,46 @@ async def test_get_course_by_id(client):
     resp = await client.get(f"/courses/{created['id']}")
     assert resp.status_code == 200
     assert resp.json()["name"] == "BDM 2026/27"
+
+
+async def test_update_course(client):
+    created = (await client.post("/courses", json={"name": "BDM"})).json()
+    resp = await client.put(f"/courses/{created['id']}", json={"name": "Big Data Management"})
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Big Data Management"
+    assert resp.json()["slug"] == "big_data_management"
+
+
+async def test_update_course_keeps_own_slug(client):
+    created = (await client.post("/courses", json={"name": "BDM"})).json()
+    resp = await client.put(f"/courses/{created['id']}", json={"name": "BDM (renamed)", "slug": created["slug"]})
+    assert resp.status_code == 200
+    assert resp.json()["slug"] == created["slug"]
+
+
+async def test_update_course_slug_conflict(client):
+    await client.post("/courses", json={"name": "BDM"})
+    other = (await client.post("/courses", json={"name": "ML"})).json()
+    resp = await client.put(f"/courses/{other['id']}", json={"name": "ML", "slug": "bdm"})
+    assert resp.status_code == 409
+
+
+async def test_update_course_not_found(client):
+    resp = await client.put("/courses/999999999", json={"name": "X"})
+    assert resp.status_code == 404
+
+
+async def test_delete_course(client):
+    created = (await client.post("/courses", json={"name": "BDM"})).json()
+    assert (await client.delete(f"/courses/{created['id']}")).status_code == 204
+    assert (await client.get(f"/courses/{created['id']}")).status_code == 404
+
+
+async def test_delete_course_blocked_by_rubrics(client):
+    from .factories import make_course, make_rubric
+
+    course = await make_course(client.db, "bdm")
+    await make_rubric(client.db, course=course)
+    resp = await client.delete(f"/courses/{course.id}")
+    assert resp.status_code == 409
+    assert "1 rubric(s)" in resp.json()["detail"]

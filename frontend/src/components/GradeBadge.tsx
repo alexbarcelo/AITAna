@@ -7,13 +7,12 @@ export default function GradeBadge({ level, scale }: { level: string; scale?: Gr
   const found = findLevel(scale, level)
 
   // Fallback for an unrecognized level (e.g. one that no longer exists in
-  // the rubric's current scale) -- neutral, matches this app's muted-ink
-  // convention elsewhere, rather than defaulting into a random ramp step.
-  const fallbackClassName = step ? '' : 'bg-slate-100 text-slate-600'
-
+  // the rubric's current scale): neutral, rather than a random ramp step.
+  // The ramp's own colors carry their text color, so they read the same in
+  // light and dark mode.
   return (
     <span
-      className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${fallbackClassName}`}
+      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ${step ? '' : 'bg-muted text-muted-foreground'}`}
       style={step ? { backgroundColor: step.hex, color: step.text === 'white' ? '#ffffff' : '#0b0b0b' } : undefined}
       title={found ? `${found.description} (score ${formatLevelScore(found.score)})` : undefined}
     >

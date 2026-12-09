@@ -1,4 +1,7 @@
+import Link from 'next/link'
 import { useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import AnswerGradeEditor from './AnswerGradeEditor'
 import AnswerImages from './AnswerImages'
 import GeneralFeedbackEditor from './GeneralFeedbackEditor'
@@ -100,27 +103,27 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
 
   return (
     <div className="space-y-2">
-      <h2 className="text-sm font-medium text-slate-900">Grading overview</h2>
+      <h2 className="text-lg">Grading overview</h2>
       <GradingStatsSummary submissions={submissions} rubric={rubric} />
-      <div className="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white">
+      <div className="max-h-[75vh] overflow-auto rounded-lg border bg-card">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-20 border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500">
+              <th className="sticky left-0 top-0 z-20 border-b border-r border-border bg-muted px-3 py-2 text-left text-xs font-medium uppercase text-muted-foreground">
                 Student
               </th>
-              <th className="sticky top-0 z-10 whitespace-nowrap border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500">
+              <th className="sticky top-0 z-10 whitespace-nowrap border-b border-r border-border bg-muted px-3 py-2 text-left text-xs font-medium uppercase text-muted-foreground">
                 <button
                   type="button"
                   onClick={() => setSortBy(nextSort[sortBy])}
-                  className="uppercase hover:text-slate-900"
+                  className="uppercase hover:text-foreground"
                   title="Weighted score: the raw score over the best possible raw score (every question at the top level). Greyed out while some question is not graded yet. Click to sort; click a student's score for its breakdown."
                 >
                   Score {sortBy === 'score-desc' ? '↓' : sortBy === 'score-asc' ? '↑' : ''}
                 </button>
               </th>
               <th
-                className="sticky top-0 z-10 whitespace-nowrap border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500"
+                className="sticky top-0 z-10 whitespace-nowrap border-b border-r border-border bg-muted px-3 py-2 text-left text-xs font-medium uppercase text-muted-foreground"
                 title="Raw score: sum over the questions of weight x level score, over the best possible."
               >
                 Raw
@@ -128,7 +131,7 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
               {rubric.questions.map((q) => (
                 <th
                   key={q.id}
-                  className="sticky top-0 z-10 whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500"
+                  className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-muted px-3 py-2 text-left text-xs font-medium uppercase text-muted-foreground"
                 >
                   {q.title}
                 </th>
@@ -137,21 +140,23 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.id} className="border-b border-slate-100 last:border-0">
-                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-slate-200 bg-white px-3 py-2 font-medium text-slate-900">
+              <tr key={s.id} className="border-b border-border last:border-0">
+                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border bg-card px-3 py-2 font-medium text-foreground">
                   <div className="flex items-center justify-between gap-2">
-                    {s.student || s.label ? (
-                      submissionName(s)
-                    ) : (
-                      <span className="text-slate-400">{s.batch_internal_id ?? 'Unmatched'}</span>
-                    )}
+                    <Link href={`/submissions/${s.id}`} className="underline-offset-4 hover:underline">
+                      {s.student || s.label ? (
+                        submissionName(s)
+                      ) : (
+                        <span className="text-muted-foreground">{s.batch_internal_id ?? 'Unmatched'}</span>
+                      )}
+                    </Link>
                     <GeneralFeedbackButton submission={s} onOpen={() => setFeedbackFor(s.id)} />
                   </div>
                 </td>
-                <td className="border-r border-slate-200 px-3 py-2">
+                <td className="border-r border-border px-3 py-2">
                   <ScoreCell stats={studentStats.get(s.id)!} scale={scale} weighted={studentScores.get(s.id)!} />
                 </td>
-                <td className="whitespace-nowrap border-r border-slate-200 px-3 py-2 text-xs tabular-nums">
+                <td className="whitespace-nowrap border-r border-border px-3 py-2 text-xs tabular-nums">
                   <RawScore score={studentScores.get(s.id)!} scale={scale} />
                 </td>
                 {rubric.questions.map((q) => {
@@ -185,16 +190,20 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
                       >
                         {!step &&
                           (answer?.error ? (
-                            <span className="text-xs font-semibold text-red-600">!</span>
+                            <span className="text-xs font-semibold text-destructive">!</span>
                           ) : (
-                            <span className={`text-xs ${clickable ? 'text-slate-400' : 'text-slate-300'}`}>—</span>
+                            <span
+                              className={`text-xs ${clickable ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}
+                            >
+                              —
+                            </span>
                           ))}
                         {answer?.manual_grade && (
-                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white ring-1 ring-slate-500" />
+                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-card ring-1 ring-foreground" />
                         )}
                         {undecided && <DecisionFailedMarker />}
                         {untagged > 0 && (
-                          <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold leading-none text-amber-600">
+                          <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold leading-none text-warning">
                             +{untagged}
                           </span>
                         )}
@@ -207,13 +216,13 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
           </tbody>
           <tfoot>
             <tr>
-              <th className="sticky bottom-0 left-0 z-20 border-r border-t border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500">
+              <th className="sticky bottom-0 left-0 z-20 border-r border-t border-border bg-muted px-3 py-2 text-left text-xs font-medium uppercase text-muted-foreground">
                 Per question
               </th>
-              <td className="sticky bottom-0 z-10 border-r border-t border-slate-200 bg-slate-50" />
-              <td className="sticky bottom-0 z-10 border-r border-t border-slate-200 bg-slate-50" />
+              <td className="sticky bottom-0 z-10 border-r border-t border-border bg-muted" />
+              <td className="sticky bottom-0 z-10 border-r border-t border-border bg-muted" />
               {rubric.questions.map((q) => (
-                <td key={q.id} className="sticky bottom-0 z-10 border-t border-slate-200 bg-slate-50 px-2 py-2">
+                <td key={q.id} className="sticky bottom-0 z-10 border-t border-border bg-muted px-2 py-2">
                   <ScoreCell stats={questionStats.get(q.id)!} scale={scale} />
                 </td>
               ))}
@@ -259,7 +268,7 @@ function GeneralFeedbackButton({ submission, onOpen }: { submission: Submission;
       onClick={onOpen}
       title={`General feedback${edited} -- click to open:\n\n${preview}`}
       aria-label="Show general feedback"
-      className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+      className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden="true">
         <path
@@ -274,20 +283,15 @@ function GeneralFeedbackButton({ submission, onOpen }: { submission: Submission;
 
 function GeneralFeedbackDialog({ submission, onClose }: { submission: Submission; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-4 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <p className="mb-3 text-sm font-medium text-slate-900">{submissionName(submission)}</p>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{submissionName(submission)}</DialogTitle>
+          <DialogDescription>General feedback</DialogDescription>
+        </DialogHeader>
         <GeneralFeedbackEditor submission={submission} disabled={IN_PROGRESS_STATUSES.includes(submission.status)} />
-        <div className="flex justify-end">
-          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -303,7 +307,7 @@ function ScoreCell({
   weighted?: SubmissionScore
 }) {
   const partial = weighted !== undefined && !weighted.complete
-  const numberClass = `w-9 text-right text-xs font-medium tabular-nums ${partial ? 'text-slate-400' : 'text-slate-900'}`
+  const numberClass = `w-9 text-right text-xs font-medium tabular-nums ${partial ? 'text-muted-foreground' : 'text-foreground'}`
   return (
     <div className="flex min-w-24 items-center gap-2">
       {weighted ? (
@@ -323,39 +327,37 @@ function ScoreCell({
 function RawScore({ score, scale }: { score: SubmissionScore; scale: SubmissionRubric['grading_scale'] }) {
   return (
     <ScoreBreakdownButton score={score} scale={scale} className="px-1">
-      <span className={score.complete ? 'font-medium text-slate-900' : 'text-slate-400'}>
+      <span className={score.complete ? 'font-medium text-foreground' : 'text-muted-foreground'}>
         {formatRawScore(score.raw)}
       </span>
-      <span className="text-slate-400"> / {formatRawScore(score.max)}</span>
+      <span className="text-muted-foreground"> / {formatRawScore(score.max)}</span>
     </ScoreBreakdownButton>
   )
 }
 
 function GradeLegend({ scale }: { scale: SubmissionRubric['grading_scale'] }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-      <span className="font-medium text-slate-600">Legend:</span>
+    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+      <span className="font-medium text-muted-foreground">Legend:</span>
       {orderedLevels(scale).map((level) => (
         <span key={level.id} className="inline-flex items-center gap-1">
           <GradeBadge level={level.id} scale={scale} />
         </span>
       ))}
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded bg-slate-50 ring-1 ring-inset ring-slate-200" />
+        <span className="inline-block h-3 w-3 rounded bg-muted ring-1 ring-inset ring-border" />
         Not graded yet
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="text-[10px] font-semibold text-red-600">!</span>
+        <span className="text-[10px] font-semibold text-destructive">!</span>
         LLM grading failed
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="text-[10px] font-semibold text-amber-600">+N</span>
+        <span className="text-[10px] font-semibold text-warning">+N</span>
         Untagged cells joined into the answer
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="rounded-sm bg-white px-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-slate-200">
-          ?
-        </span>
+        <span className="rounded-sm bg-card px-0.5 text-[10px] font-semibold text-warning ring-1 ring-border">?</span>
         Grading decision failed (LLM's level used)
       </span>
     </div>
@@ -379,45 +381,45 @@ function AnswerQuickView({
 }) {
   const grade = effectiveGrade(answer)
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-4 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-medium text-slate-900">{question.title}</h2>
-            <p className="text-xs text-slate-500">{submissionName(submission)}</p>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <div className="flex items-start justify-between gap-3 pr-6">
+            <div className="space-y-1">
+              <DialogTitle>{question.title}</DialogTitle>
+              <DialogDescription>
+                <Link href={`/submissions/${submission.id}`} className="link">
+                  {submissionName(submission)}
+                </Link>
+              </DialogDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <UntaggedCellsBadge count={answer.untagged_cells} />
+              {answer.manual_grade && (
+                <Badge variant="muted" title="Grade set manually by a TA">
+                  edited
+                </Badge>
+              )}
+              {grade && <GradeBadge level={grade.level} scale={scale} />}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <UntaggedCellsBadge count={answer.untagged_cells} />
-            {answer.manual_grade && (
-              <span className="text-xs text-slate-500" title="Grade set manually by a TA">
-                edited
-              </span>
-            )}
-            {grade && <GradeBadge level={grade.level} scale={scale} />}
-          </div>
+        </DialogHeader>
+        <div className="space-y-3">
+          <p className="text-sm whitespace-pre-wrap">{question.question}</p>
+          <QuestionDetails question={question} rubricContext={rubricContext} />
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Answer</p>
+          <p className="rounded-md bg-muted p-3 text-sm whitespace-pre-wrap">
+            {answer.student_answer || <span className="text-muted-foreground">No answer provided.</span>}
+          </p>
+          <AnswerImages submissionId={submission.id} answer={answer} />
+          <AnswerGradeEditor
+            submissionId={submission.id}
+            answer={answer}
+            scale={scale}
+            disabled={IN_PROGRESS_STATUSES.includes(submission.status)}
+          />
         </div>
-        <p className="mb-2 whitespace-pre-wrap text-sm text-slate-700">{question.question}</p>
-        <QuestionDetails question={question} rubricContext={rubricContext} />
-        <p className="mb-1 text-xs font-medium uppercase text-slate-400">Answer</p>
-        <p className="mb-3 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm text-slate-700">
-          {answer.student_answer || <span className="text-slate-400">No answer provided.</span>}
-        </p>
-        <AnswerImages submissionId={submission.id} answer={answer} />
-        <AnswerGradeEditor
-          submissionId={submission.id}
-          answer={answer}
-          scale={scale}
-          disabled={IN_PROGRESS_STATUSES.includes(submission.status)}
-        />
-        <div className="mt-4 flex justify-end">
-          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

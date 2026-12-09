@@ -1,0 +1,175 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Theme tokens (shadcn/ui names). Brand palette:
+ *   navy      #0A2A4F  text, titles, sidebar, dark surfaces
+ *   blue      #0076CF  accent / primary on light backgrounds (4.67:1 on white)
+ *   soft blue #66ADE2  accent on dark backgrounds (5.9:1 on navy; never the blue there)
+ *   edge navy #8494A7  graphics and borders only -- never text (3.1:1)
+ * Tints are a color at some opacity over white (or over navy in dark mode),
+ * so every neutral stays in the navy hue. Status colors (success/warning)
+ * and destructive are the only other hues.
+ */
+:root {
+  --radius: 0.5rem;
+
+  --background: #ffffff;
+  --foreground: #0a2a4f;
+  --card: #ffffff;
+  --card-foreground: #0a2a4f;
+  --popover: #ffffff;
+  --popover-foreground: #0a2a4f;
+  --primary: #0076cf;
+  --primary-foreground: #ffffff;
+  --secondary: #f0f2f4;
+  --secondary-foreground: #0a2a4f;
+  --muted: #f5f7f8;
+  --muted-foreground: #546a84;
+  --accent: #ebf4fb;
+  --accent-foreground: #0a2a4f;
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --success: #1e7a46;
+  --success-soft: #e3f3ea;
+  --warning: #9a5b00;
+  --warning-soft: #fdf1dc;
+  --border: #dde1e6;
+  --input: #cfd5dc;
+  --ring: #0076cf;
+  --link: #0076cf;
+
+  --chart-1: #0076cf;
+  --chart-2: #0a2a4f;
+  --chart-3: #66ade2;
+  --chart-4: #8494a7;
+  --chart-5: #3987e5;
+
+  --sidebar: #0a2a4f;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #66ade2;
+  --sidebar-primary-foreground: #0a2a4f;
+  --sidebar-accent: #22405f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b4766;
+  --sidebar-ring: #66ade2;
+}
+
+.dark {
+  --background: #061a31;
+  --foreground: #eef3f8;
+  --card: #0a2a4f;
+  --card-foreground: #eef3f8;
+  --popover: #0a2a4f;
+  --popover-foreground: #eef3f8;
+  --primary: #66ade2;
+  --primary-foreground: #0a2a4f;
+  --secondary: #163758;
+  --secondary-foreground: #eef3f8;
+  --muted: #10304f;
+  --muted-foreground: #a9b8c9;
+  --accent: #153a61;
+  --accent-foreground: #eef3f8;
+  --destructive: #f07878;
+  --destructive-foreground: #0a2a4f;
+  --success: #6fd29b;
+  --success-soft: #123f3a;
+  --warning: #f2b860;
+  --warning-soft: #3a3326;
+  --border: #2c4868;
+  --input: #35526f;
+  --ring: #66ade2;
+  --link: #66ade2;
+
+  --chart-1: #66ade2;
+  --chart-2: #eef3f8;
+  --chart-3: #0076cf;
+  --chart-4: #8494a7;
+  --chart-5: #86b6ef;
+
+  --sidebar: #04152a;
+  --sidebar-foreground: #eef3f8;
+  --sidebar-primary: #66ade2;
+  --sidebar-primary-foreground: #0a2a4f;
+  --sidebar-accent: #12304f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1a3555;
+  --sidebar-ring: #66ade2;
+}
+
+@theme inline {
+  --font-sans: 'Roboto Variable', Roboto, Arial, sans-serif;
+  --font-heading: 'Montserrat', 'Roboto Variable', Arial, sans-serif;
+  --font-mono: 'Roboto Mono Variable', 'Roboto Mono', ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* First-level titles: Montserrat Bold. Everything else stays Roboto. */
+  h1,
+  h2 {
+    @apply font-heading font-bold tracking-tight;
+  }
+  code,
+  pre,
+  kbd {
+    @apply font-mono;
+  }
+}
+
+@layer components {
+  /* The one style for a link to another record inside text or a table cell. */
+  .link {
+    @apply text-link underline-offset-4 hover:underline focus-visible:underline;
+  }
+}

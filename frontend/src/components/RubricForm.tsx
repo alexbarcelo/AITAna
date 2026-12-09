@@ -1,5 +1,10 @@
-import { useState } from 'react'
+'use client'
+
+import { Plus, Trash2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import {
+  errorMessage,
   useCourses,
   useCreateRubric,
   useEditions,
@@ -11,6 +16,16 @@ import { GRADING_SCALE_PRESETS } from '../api/gradingScalePresets'
 import { FORMAT_FILE_INFO, IMAGE_FORMATS, OUTPUT_FORMATS, SEGMENTED_FORMATS } from '../api/types'
 import type { GradingScale, Question, Rubric, SubmissionFormat } from '../api/types'
 import { gradingScaleProblem } from '../lib/gradingScale'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import Field, { NONE } from './Field'
 
 const FORMAT_OPTIONS = Object.keys(FORMAT_FILE_INFO) as SubmissionFormat[]
 
@@ -50,98 +65,115 @@ function GradingScaleEditor({
   const problem = gradingScaleProblem(rowsToScale(rows))
 
   return (
-    <div className="space-y-2 rounded-md border border-slate-100 bg-slate-50 p-3">
-      <div className="flex items-center justify-between">
-        <label className="block text-xs font-medium text-slate-600">
-          Grading levels (the LLM assigns exactly one; the level scored 0 is what a blank answer gets)
-        </label>
-        <select
-          value=""
-          onChange={(e) => {
-            const preset = GRADING_SCALE_PRESETS.find((p) => p.label === e.target.value)
-            if (preset) onChange(scaleToRows(preset.scale))
-          }}
-          className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-        >
-          <option value="" disabled>
-            Load a preset...
-          </option>
-          {GRADING_SCALE_PRESETS.map((preset) => (
-            <option key={preset.label} value={preset.label}>
-              {preset.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="space-y-1.5">
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Grading levels</CardTitle>
+        <CardDescription>
+          The LLM assigns exactly one level per answer, judged by its description (scores never reach the LLM). The
+          level scored 0 is what a blank answer gets.
+        </CardDescription>
+        <CardAction>
+          <Select
+            value=""
+            onValueChange={(label) => {
+              const preset = GRADING_SCALE_PRESETS.find((p) => p.label === label)
+              if (preset) onChange(scaleToRows(preset.scale))
+            }}
+          >
+            <SelectTrigger size="sm">
+              <SelectValue placeholder="Load a preset..." />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {GRADING_SCALE_PRESETS.map((preset) => (
+                <SelectItem key={preset.label} value={preset.label}>
+                  {preset.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <div className="hidden gap-2 text-xs font-medium text-muted-foreground sm:flex">
+          <span className="w-40">Level id</span>
+          <span className="w-24">Score</span>
+          <span className="flex-1">Description shown to the LLM</span>
+          <span className="w-9" />
+        </div>
         {rows.map((row, i) => (
-          <div key={i} className="flex gap-2">
-            <input
+          <div key={i} className="flex flex-wrap gap-2 sm:flex-nowrap">
+            <Input
               required
-              placeholder="level id (e.g. solid)"
+              aria-label="Level id"
+              placeholder="e.g. solid"
               value={row.id}
               onChange={(e) => updateRow(i, { id: e.target.value })}
-              className="w-40 rounded-md border border-slate-300 px-2 py-1 text-sm"
+              className="w-40 font-mono"
             />
-            <input
+            <Input
               required
+              aria-label="Score"
               type="number"
               step="any"
               placeholder="score"
-              title="Numeric score of this level"
               value={row.score}
               onChange={(e) => updateRow(i, { score: e.target.value })}
-              className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm tabular-nums"
+              className="w-24 tabular-nums"
             />
-            <input
+            <Input
               required
-              placeholder="Description shown to the LLM"
+              aria-label="Description"
+              placeholder="What an answer at this level looks like"
               value={row.description}
               onChange={(e) => updateRow(i, { description: e.target.value })}
-              className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
+              className="min-w-48 flex-1"
             />
-            {rows.length > 1 && (
-              <button
-                type="button"
-                onClick={() => onChange(rows.filter((_, idx) => idx !== i))}
-                className="text-xs text-red-600 hover:underline"
-              >
-                Remove
-              </button>
-            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Remove level"
+              disabled={rows.length <= 1}
+              onClick={() => onChange(rows.filter((_, idx) => idx !== i))}
+            >
+              <Trash2 />
+            </Button>
           </div>
         ))}
-      </div>
-      {problem && <p className="text-xs text-amber-700">{problem}</p>}
-      <button
-        type="button"
-        onClick={() => onChange([...rows, { id: '', description: '', score: '' }])}
-        className="text-xs text-slate-600 hover:underline"
-      >
-        + Add level
-      </button>
-    </div>
+        {problem && <p className="text-sm text-warning">{problem}</p>}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...rows, { id: '', description: '', score: '' }])}
+        >
+          <Plus />
+          Add level
+        </Button>
+      </CardContent>
+    </Card>
   )
 }
 
 function FormatSelect({ value, onChange }: { value: SubmissionFormat; onChange: (format: SubmissionFormat) => void }) {
   return (
-    <div>
-      <label className="block text-xs font-medium text-slate-600">Submission format</label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as SubmissionFormat)}
-        className="mt-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
-        title="What file format this rubric's submissions must be uploaded as -- fixed once, can't be changed later."
-      >
-        {FORMAT_OPTIONS.map((format) => (
-          <option key={format} value={format}>
-            {FORMAT_FILE_INFO[format].label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Field
+      label="Submission format"
+      hint="The file format submissions are uploaded as. Can't change once the rubric has submissions."
+    >
+      <Select value={value} onValueChange={(v) => onChange(v as SubmissionFormat)}>
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {FORMAT_OPTIONS.map((format) => (
+            <SelectItem key={format} value={format}>
+              {FORMAT_FILE_INFO[format].label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 
@@ -149,33 +181,33 @@ function CourseSelect({
   value,
   onChange,
   disabled,
+  optional,
 }: {
   value: string
   onChange: (courseId: string) => void
   disabled?: boolean
+  /** YAML upload: the file's `course_slug:` may provide it instead. */
+  optional?: boolean
 }) {
   const { data: courses } = useCourses()
   return (
-    <div>
-      <label className="block text-xs font-medium text-slate-600">Course</label>
-      <select
-        required
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-        title={disabled ? "A rubric's course can't be changed after creation." : undefined}
-        className="mt-1 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100 disabled:text-slate-500"
-      >
-        <option value="" disabled>
-          Select a course
-        </option>
-        {courses?.map((course) => (
-          <option key={course.id} value={course.id ?? ''}>
-            {course.name}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Field
+      label={optional ? 'Course (or course_slug in the file)' : 'Course'}
+      hint={disabled ? "A rubric's course is fixed after creation." : undefined}
+    >
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="Select a course" />
+        </SelectTrigger>
+        <SelectContent>
+          {courses?.map((course) => (
+            <SelectItem key={course.id} value={String(course.id)}>
+              {course.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 
@@ -189,31 +221,31 @@ function EditionSelect({
   disabled?: boolean
 }) {
   // Editions are global (see Edition's doc comment in api/types.ts), so this
-  // isn't scoped to whichever course is currently picked -- any edition can
-  // apply to any course.
+  // isn't scoped to whichever course is currently picked.
   const { data: editions } = useEditions()
   return (
-    <div>
-      <label className="block text-xs font-medium text-slate-600">Edition (optional)</label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-        title={
-          disabled
-            ? "A rubric's edition can't be changed after creation."
-            : 'Leave unset for a rubric reused across editions (e.g. a lab); set it for one unique to a term (e.g. an exam).'
-        }
-        className="mt-1 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100 disabled:text-slate-500"
-      >
-        <option value="">No fixed edition (reusable, e.g. a lab)</option>
-        {editions?.map((edition) => (
-          <option key={edition.id} value={edition.id ?? ''}>
-            {edition.name}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Field
+      label="Edition"
+      hint={
+        disabled
+          ? "A rubric's edition is fixed after creation."
+          : 'Leave unset for a rubric reused across editions (e.g. a lab); set it for one unique to a term (an exam).'
+      }
+    >
+      <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? '' : v)} disabled={disabled}>
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>No fixed edition (reusable)</SelectItem>
+          {editions?.map((edition) => (
+            <SelectItem key={edition.id} value={String(edition.id)}>
+              {edition.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 
@@ -302,45 +334,80 @@ function questionToDraft(q: Question): DraftQuestion {
  * Builds and edits a rubric. Two modes driven by one prop: pass `rubric` to
  * edit it in place (`PUT /rubrics/{id}` or `PUT /rubrics/{id}/upload`,
  * pre-filled from its current values), omit it to create a new one (`POST
- * /rubrics` / `POST /rubrics/upload`, as before) -- see AGENTS.md's "Editing
- * rubrics" for why these are separate endpoints from creation rather than an
- * upsert. Used by both RubricsPage (create) and RubricDetailPage (edit).
+ * /rubrics` / `POST /rubrics/upload`) -- see AGENTS.md's "Editing rubrics"
+ * for why these are separate endpoints from creation rather than an upsert.
+ * Used by the `/rubrics/new` and `/rubrics/[id]/edit` pages; `onDone` gets
+ * the saved rubric.
  */
-export default function RubricForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => void }) {
+export default function RubricForm({
+  rubric,
+  onDone,
+  onCancel,
+}: {
+  rubric?: Rubric
+  onDone?: (rubric: Rubric) => void
+  onCancel?: () => void
+}) {
   const isEdit = Boolean(rubric)
-  const [mode, setMode] = useState<'upload' | 'manual'>('upload')
-
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="mb-4 flex gap-1">
-        <button
-          className={`rounded-md px-3 py-1.5 text-sm font-medium ${mode === 'upload' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}
-          onClick={() => setMode('upload')}
-        >
-          {isEdit ? 'Upload updated version' : 'Upload YAML'}
-        </button>
-        <button
-          className={`rounded-md px-3 py-1.5 text-sm font-medium ${mode === 'manual' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}
-          onClick={() => setMode('manual')}
-        >
-          {isEdit ? 'Edit manually' : 'Build manually'}
-        </button>
-      </div>
+    <Tabs defaultValue={isEdit ? 'manual' : 'upload'} className="space-y-4">
+      <TabsList>
+        <TabsTrigger value="upload">{isEdit ? 'Upload updated YAML' : 'Upload YAML'}</TabsTrigger>
+        <TabsTrigger value="manual">{isEdit ? 'Edit manually' : 'Build manually'}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="upload">
+        <UploadYamlForm rubric={rubric} onDone={onDone} onCancel={onCancel} />
+      </TabsContent>
+      <TabsContent value="manual">
+        <ManualRubricForm rubric={rubric} onDone={onDone} onCancel={onCancel} />
+      </TabsContent>
+    </Tabs>
+  )
+}
 
-      {mode === 'upload' ? (
-        <UploadYamlForm rubric={rubric} onDone={onDone} />
-      ) : (
-        <ManualRubricForm rubric={rubric} onDone={onDone} />
+function FormActions({
+  pending,
+  label,
+  disabled,
+  onCancel,
+  children,
+}: {
+  pending: boolean
+  label: string
+  disabled?: boolean
+  onCancel?: () => void
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {children}
+      {onCancel && (
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
       )}
+      <Button type="submit" disabled={pending || disabled}>
+        {pending ? 'Saving...' : label}
+      </Button>
     </div>
   )
 }
 
-function UploadYamlForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => void }) {
+const code = (text: string) => <code className="rounded bg-muted px-1 text-xs">{text}</code>
+
+function UploadYamlForm({
+  rubric,
+  onDone,
+  onCancel,
+}: {
+  rubric?: Rubric
+  onDone?: (rubric: Rubric) => void
+  onCancel?: () => void
+}) {
   const isEdit = Boolean(rubric)
   const uploadRubric = useUploadRubricYaml()
   const updateRubricYaml = useUpdateRubricYaml()
-  const mutation = isEdit ? updateRubricYaml : uploadRubric
+  const pending = uploadRubric.isPending || updateRubricYaml.isPending
   const [file, setFile] = useState<File | null>(null)
   const [slug, setSlug] = useState(rubric?.slug ?? '')
   // Select values are strings; ids are numbers -- converted on submit.
@@ -358,104 +425,91 @@ function UploadYamlForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => vo
       editionId: editionId ? Number(editionId) : undefined,
       format,
     }
-    if (isEdit) {
-      updateRubricYaml.mutate(
-        { rubricId: rubric!.id, ...base },
-        {
-          onSuccess: () => {
-            setFile(null)
-            onDone?.()
-          },
-        },
-      )
-    } else {
-      uploadRubric.mutate(base, {
-        onSuccess: () => {
-          setFile(null)
-          setSlug('')
-          setCourseId('')
-          setEditionId('')
-          setFormat('pdf_form')
-          onDone?.()
-        },
-      })
+    const options = {
+      onSuccess: (saved: Rubric) => {
+        toast.success(isEdit ? 'Rubric updated.' : 'Rubric created.')
+        onDone?.(saved)
+      },
+      onError: (err: unknown) => toast.error(errorMessage(err, isEdit ? 'Update failed.' : 'Upload failed.')),
     }
+    if (isEdit) updateRubricYaml.mutate({ rubricId: rubric!.id, ...base }, options)
+    else uploadRubric.mutate(base, options)
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
-      <p className="text-sm text-slate-500">
-        {isEdit ? (
-          <>
-            Upload a rubric YAML file to replace this rubric's title, format, grading scale, and questions with what's
-            in the file. Slug, course, and edition can't be changed here (a{' '}
-            <code className="rounded bg-slate-100 px-1">slug:</code>/
-            <code className="rounded bg-slate-100 px-1">course_slug:</code>/
-            <code className="rounded bg-slate-100 px-1">edition_slug:</code> key in the file is ignored) -- see "Edit
-            manually" if you need to move this rubric to a different course/edition.
-          </>
-        ) : (
-          <>
-            Upload a rubric YAML file (see README.md for the format -- a top-level{' '}
-            <code className="rounded bg-slate-100 px-1">questions</code> list, one entry per question). The course can
-            also come from a <code className="rounded bg-slate-100 px-1">course_slug:</code> key in the file instead of
-            the dropdown below, and the format from a <code className="rounded bg-slate-100 px-1">format:</code> key
-            instead of the dropdown below. Grading levels default to the standard 4-level scale unless the file has its
-            own top-level <code className="rounded bg-slate-100 px-1">grading_scale:</code> list of{' '}
-            <code className="rounded bg-slate-100 px-1">{'{id, description, score}'}</code> levels, exactly one scored 0
-            (no dropdown for this one -- see "Build manually" for a quick-pick editor instead).
-          </>
-        )}
-      </p>
-      <div>
-        <label className="block text-xs font-medium text-slate-600">YAML file</label>
-        <input
-          required
-          type="file"
-          accept=".yaml,.yml"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="mt-1 w-full text-sm"
-        />
-      </div>
-      <div className="flex gap-3">
-        <div className="flex-1">
-          <label className="block text-xs font-medium text-slate-600">
-            {isEdit ? 'Slug' : 'Slug override (optional)'}
-          </label>
-          <input
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            disabled={isEdit}
-            title={isEdit ? "A rubric's slug can't be changed here." : undefined}
-            placeholder={isEdit ? undefined : 'defaults to the filename, or a `slug:`/`title:` key in the YAML'}
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+    <form onSubmit={handleSubmit}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{isEdit ? 'Replace from a YAML file' : 'Create from a YAML file'}</CardTitle>
+          <CardDescription>
+            {isEdit ? (
+              <>
+                The file&apos;s title, format, grading scale, context and questions replace this rubric&apos;s. Slug,
+                course and edition stay as they are ({code('slug:')}, {code('course_slug:')} and {code('edition_slug:')}{' '}
+                keys in the file are ignored).
+              </>
+            ) : (
+              <>
+                A top-level {code('questions')} list, one entry per question (see the README for the format). The course
+                may also come from a {code('course_slug:')} key and the format from a {code('format:')} key; grading
+                levels default to the standard 4-level scale unless the file has its own {code('grading_scale:')} list.
+              </>
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Field label="YAML file" htmlFor="rubric-yaml">
+            <Input
+              id="rubric-yaml"
+              required
+              type="file"
+              accept=".yaml,.yml"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </Field>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <Field
+              label="Slug"
+              htmlFor="rubric-yaml-slug"
+              hint={isEdit ? 'Fixed after creation.' : 'Defaults to the filename, or a slug: key in the file.'}
+            >
+              <Input
+                id="rubric-yaml-slug"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                disabled={isEdit}
+                className="font-mono"
+              />
+            </Field>
+            <CourseSelect value={courseId} onChange={setCourseId} disabled={isEdit} optional />
+            <EditionSelect value={editionId} onChange={setEditionId} disabled={isEdit} />
+            <FormatSelect value={format} onChange={setFormat} />
+          </div>
+          <FormActions
+            pending={pending}
+            label={isEdit ? 'Upload and replace' : 'Upload'}
+            disabled={!file}
+            onCancel={onCancel}
           />
-        </div>
-        <CourseSelect value={courseId} onChange={setCourseId} disabled={isEdit} />
-        <EditionSelect value={editionId} onChange={setEditionId} disabled={isEdit} />
-        <FormatSelect value={format} onChange={setFormat} />
-      </div>
-      <button
-        type="submit"
-        disabled={mutation.isPending}
-        className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-      >
-        {isEdit ? 'Save changes' : 'Upload'}
-      </button>
-      {mutation.isError && (
-        <p className="text-sm text-red-600">
-          {(mutation.error as { message?: string })?.message ?? (isEdit ? 'Update failed.' : 'Upload failed.')}
-        </p>
-      )}
+        </CardContent>
+      </Card>
     </form>
   )
 }
 
-function ManualRubricForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => void }) {
+function ManualRubricForm({
+  rubric,
+  onDone,
+  onCancel,
+}: {
+  rubric?: Rubric
+  onDone?: (rubric: Rubric) => void
+  onCancel?: () => void
+}) {
   const isEdit = Boolean(rubric)
   const createRubric = useCreateRubric()
   const updateRubric = useUpdateRubric()
-  const mutation = isEdit ? updateRubric : createRubric
+  const pending = createRubric.isPending || updateRubric.isPending
   const [title, setTitle] = useState(rubric?.title ?? '')
   const [slug, setSlug] = useState(rubric?.slug ?? '')
   // Select values are strings; ids are numbers -- converted on submit.
@@ -477,8 +531,15 @@ function ManualRubricForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => 
     setQuestions((qs) => qs.map((q, i) => (i === index ? { ...q, ...patch } : q)))
   }
 
+  const scaleProblem = gradingScaleProblem(rowsToScale(gradingScaleRows))
+  const weightProblem = weightsProblem(questions)
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!courseId) {
+      toast.error('Pick a course.')
+      return
+    }
     const body = {
       title,
       slug: slug || undefined,
@@ -490,265 +551,271 @@ function ManualRubricForm({ rubric, onDone }: { rubric?: Rubric; onDone?: () => 
       general_feedback_instructions: generalFeedbackInstructions.trim() || null,
       questions: questions.map((q) => toQuestion(q, format)),
     }
-    if (isEdit) {
-      updateRubric.mutate({ rubricId: rubric!.id, ...body }, { onSuccess: () => onDone?.() })
-    } else {
-      createRubric.mutate(body, {
-        onSuccess: () => {
-          setTitle('')
-          setSlug('')
-          setCourseId('')
-          setEditionId('')
-          setFormat('pdf_form')
-          setGradingScaleRows(scaleToRows(GRADING_SCALE_PRESETS[0].scale))
-          setRubricContext('')
-          setGeneralFeedbackInstructions('')
-          setQuestions([emptyQuestion()])
-          onDone?.()
-        },
-      })
+    const options = {
+      onSuccess: (saved: Rubric) => {
+        toast.success(isEdit ? 'Rubric saved.' : 'Rubric created.')
+        onDone?.(saved)
+      },
+      onError: (err: unknown) =>
+        toast.error(errorMessage(err, isEdit ? 'Failed to save changes.' : 'Failed to create the rubric.')),
     }
+    if (isEdit) updateRubric.mutate({ rubricId: rubric!.id, ...body }, options)
+    else createRubric.mutate(body, options)
   }
+
+  const segmented = SEGMENTED_FORMATS.includes(format)
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="flex gap-3">
-        <div className="flex-1">
-          <label className="block text-xs font-medium text-slate-600">Title</label>
-          <input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-          />
-        </div>
-        <div className="w-48">
-          <label className="block text-xs font-medium text-slate-600">{isEdit ? 'Slug' : 'Slug (optional)'}</label>
-          <input
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            disabled={isEdit}
-            title={isEdit ? "A rubric's slug can't be changed here." : undefined}
-            placeholder={isEdit ? undefined : 'derived from title'}
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100 disabled:text-slate-500"
-          />
-        </div>
-        <CourseSelect value={courseId} onChange={setCourseId} disabled={isEdit} />
-        <EditionSelect value={editionId} onChange={setEditionId} disabled={isEdit} />
-        <FormatSelect value={format} onChange={setFormat} />
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Rubric</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
+            <Field label="Title" htmlFor="rubric-title">
+              <Input id="rubric-title" required value={title} onChange={(e) => setTitle(e.target.value)} />
+            </Field>
+            <Field
+              label="Slug"
+              htmlFor="rubric-slug"
+              hint={isEdit ? 'Fixed after creation.' : 'Derived from the title if blank.'}
+            >
+              <Input
+                id="rubric-slug"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                disabled={isEdit}
+                className="font-mono"
+              />
+            </Field>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <CourseSelect value={courseId} onChange={setCourseId} disabled={isEdit} />
+            <EditionSelect value={editionId} onChange={setEditionId} disabled={isEdit} />
+            <FormatSelect value={format} onChange={setFormat} />
+          </div>
+          <Field
+            label="Rubric context"
+            htmlFor="rubric-context"
+            hint="Background shared by every question (lab setup, dataset, tools available...). Sent with each question's grading prompt."
+          >
+            <Textarea
+              id="rubric-context"
+              value={rubricContext}
+              onChange={(e) => setRubricContext(e.target.value)}
+              rows={3}
+            />
+          </Field>
+          <Field
+            label="General feedback instructions"
+            htmlFor="rubric-general-feedback"
+            hint="How to digest every question's grade and feedback into one short general feedback (e.g. “Two sentences: the strongest point, then the most important thing to review”). Leave empty for none."
+          >
+            <Textarea
+              id="rubric-general-feedback"
+              value={generalFeedbackInstructions}
+              onChange={(e) => setGeneralFeedbackInstructions(e.target.value)}
+              rows={3}
+            />
+          </Field>
+        </CardContent>
+      </Card>
 
       <GradingScaleEditor rows={gradingScaleRows} onChange={setGradingScaleRows} />
 
-      <div>
-        <label className="block text-xs font-medium text-slate-600">Rubric context (optional)</label>
-        <textarea
-          placeholder="Background shared by every question (lab setup, dataset, tools available...). Sent with each question's grading prompt."
-          value={rubricContext}
-          onChange={(e) => setRubricContext(e.target.value)}
-          rows={3}
-          className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs font-medium text-slate-600">General feedback instructions (optional)</label>
-        <textarea
-          placeholder="How to digest every question's grade and feedback into one short general feedback (e.g. 'Two sentences: the strongest point, then the most important thing to review'). Leave empty for no general feedback."
-          value={generalFeedbackInstructions}
-          onChange={(e) => setGeneralFeedbackInstructions(e.target.value)}
-          rows={3}
-          className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-        />
-      </div>
-
-      <div className="space-y-3">
-        {questions.map((q, i) => (
-          <div key={i} className="space-y-2 rounded-md border border-slate-100 bg-slate-50 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Question {i + 1}</span>
-              {questions.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))}
-                  className="text-xs text-red-600 hover:underline"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <div className="w-40">
-                <label className="block text-xs font-medium text-slate-600">ID</label>
-                <input
+      {questions.map((q, i) => (
+        <Card key={i}>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Question {i + 1}
+              {q.title && <span className="font-sans font-normal text-muted-foreground"> · {q.title}</span>}
+            </CardTitle>
+            <CardAction>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={questions.length <= 1}
+                onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))}
+                className="text-destructive hover:text-destructive"
+              >
+                <Trash2 />
+                Remove
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-[10rem_7rem_1fr_1fr]">
+              <Field label="ID" htmlFor={`q${i}-id`}>
+                <Input
+                  id={`q${i}-id`}
                   required
-                  placeholder="e.g. answer1"
+                  placeholder="answer1"
                   value={q.id}
                   onChange={(e) => updateQuestion(i, { id: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
+                  className="font-mono"
                 />
-              </div>
-              <div className="w-24">
-                <label
-                  className="block text-xs font-medium text-slate-600"
-                  title="How much this question counts toward the score: its level score is multiplied by this. 0 = graded and given feedback, but not counted."
-                >
-                  Weight
-                </label>
-                <input
+              </Field>
+              <Field label="Weight" htmlFor={`q${i}-weight`}>
+                <Input
+                  id={`q${i}-weight`}
                   required
                   type="number"
                   min={0}
                   step="any"
                   value={q.weight}
                   onChange={(e) => updateQuestion(i, { weight: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
+                  title="Its level score is multiplied by this in the submission's score. 0 = graded and given feedback, but not counted."
                 />
-              </div>
-              <div className="flex-1">
-                <label className="block text-xs font-medium text-slate-600">
-                  {SEGMENTED_FORMATS.includes(format) ? 'Label in the document (optional)' : 'Answer slot (optional)'}
-                </label>
-                <input
-                  placeholder={
-                    SEGMENTED_FORMATS.includes(format)
-                      ? 'e.g. "Exercise 3" -- helps the LLM find the answer'
-                      : 'PDF field / notebook tag; defaults to ID'
-                  }
+              </Field>
+              <Field label="Short title" htmlFor={`q${i}-title`}>
+                <Input
+                  id={`q${i}-title`}
+                  required
+                  placeholder="For lists and headers"
+                  value={q.title}
+                  onChange={(e) => updateQuestion(i, { title: e.target.value })}
+                />
+              </Field>
+              <Field label={segmented ? 'Label in the document' : 'Answer slot'} htmlFor={`q${i}-field`}>
+                <Input
+                  id={`q${i}-field`}
+                  placeholder={segmented ? 'e.g. "Exercise 3"' : 'PDF field / notebook id; defaults to ID'}
                   value={q.field}
                   onChange={(e) => updateQuestion(i, { field: e.target.value })}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
                 />
-              </div>
+              </Field>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Short title</label>
-              <input
+            <Field label="Question" htmlFor={`q${i}-question`} hint="The task as posed to the student.">
+              <Textarea
+                id={`q${i}-question`}
                 required
-                placeholder="For lists/headers"
-                value={q.title}
-                onChange={(e) => updateQuestion(i, { title: e.target.value })}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Question</label>
-              <textarea
-                required
-                placeholder="The actual question/task text posed to the student."
                 value={q.question}
                 onChange={(e) => updateQuestion(i, { question: e.target.value })}
                 rows={2}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
               />
+            </Field>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field
+                label="Grading instructions"
+                htmlFor={`q${i}-rubric`}
+                hint="What a good answer covers, common misconceptions."
+              >
+                <Textarea
+                  id={`q${i}-rubric`}
+                  required
+                  value={q.rubric}
+                  onChange={(e) => updateQuestion(i, { rubric: e.target.value })}
+                  rows={4}
+                />
+              </Field>
+              <Field label="Expected points" htmlFor={`q${i}-points`} hint="One per line.">
+                <Textarea
+                  id={`q${i}-points`}
+                  value={q.expectedPointsText}
+                  onChange={(e) => updateQuestion(i, { expectedPointsText: e.target.value })}
+                  rows={4}
+                />
+              </Field>
+              <Field
+                label="Context"
+                htmlFor={`q${i}-context`}
+                hint="Environment/state at this point (handy for a lab)."
+              >
+                <Textarea
+                  id={`q${i}-context`}
+                  value={q.context}
+                  onChange={(e) => updateQuestion(i, { context: e.target.value })}
+                  rows={2}
+                />
+              </Field>
+              <Field label="Model answer" htmlFor={`q${i}-model`} hint="A worked answer, for questions that have one.">
+                <Textarea
+                  id={`q${i}-model`}
+                  value={q.modelAnswer}
+                  onChange={(e) => updateQuestion(i, { modelAnswer: e.target.value })}
+                  rows={2}
+                />
+              </Field>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Context (optional)</label>
-              <textarea
-                placeholder="Environment/state info handy for a lab -- what's already set up at this point."
-                value={q.context}
-                onChange={(e) => updateQuestion(i, { context: e.target.value })}
-                rows={2}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Grading instructions</label>
-              <textarea
-                required
-                placeholder="What a good answer covers, common misconceptions."
-                value={q.rubric}
-                onChange={(e) => updateQuestion(i, { rubric: e.target.value })}
-                rows={3}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Model answer (optional)</label>
-              <textarea
-                placeholder="A worked/canonical answer, for questions that have one."
-                value={q.modelAnswer}
-                onChange={(e) => updateQuestion(i, { modelAnswer: e.target.value })}
-                rows={2}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600">Expected points (optional)</label>
-              <textarea
-                placeholder="One per line"
-                value={q.expectedPointsText}
-                onChange={(e) => updateQuestion(i, { expectedPointsText: e.target.value })}
-                rows={2}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-            </div>
-            <label
-              className="flex items-center gap-2 text-xs text-slate-600"
-              title="Gives the grading LLM a sandboxed Python code-execution tool for this question -- e.g. to check a claimed command's output. Slower, and needs Deno installed wherever grading runs; leave off unless this question genuinely benefits from it."
-            >
-              <input
-                type="checkbox"
+            <div className="space-y-2">
+              <CheckOption
+                id={`q${i}-sandbox`}
                 checked={q.needsPythonSandbox}
-                onChange={(e) => updateQuestion(i, { needsPythonSandbox: e.target.checked })}
+                onChange={(v) => updateQuestion(i, { needsPythonSandbox: v })}
+                label="Python sandbox for the corrector"
+                hint="The grading LLM may run Python to check this answer (slower; leave off unless it helps)."
               />
-              Corrector needs Python sandbox access to grade this question
-            </label>
-            <label
-              className={`flex items-center gap-2 text-xs ${OUTPUT_FORMATS.includes(format) ? 'text-slate-600' : 'text-slate-400'}`}
-              title="Append the text outputs of the student's code cells (prints, results, errors) to the answer. Notebooks only."
-            >
-              <input
-                type="checkbox"
-                disabled={!OUTPUT_FORMATS.includes(format)}
+              <CheckOption
+                id={`q${i}-outputs`}
                 checked={OUTPUT_FORMATS.includes(format) && q.includeOutputs}
-                onChange={(e) => updateQuestion(i, { includeOutputs: e.target.checked })}
+                disabled={!OUTPUT_FORMATS.includes(format)}
+                onChange={(v) => updateQuestion(i, { includeOutputs: v })}
+                label="Include cell outputs in the answer"
+                hint="Notebooks only: prints, results and errors of the student's cells."
               />
-              Include cell outputs in the answer (notebooks only)
-            </label>
-            <label
-              className={`flex items-center gap-2 text-xs ${IMAGE_FORMATS.includes(format) ? 'text-slate-600' : 'text-slate-400'}`}
-              title="Send the figures found in the answer (notebook plot outputs, images in a generic document) to the LLM as images. Needs a vision-capable model. Notebooks and generic documents only."
-            >
-              <input
-                type="checkbox"
-                disabled={!IMAGE_FORMATS.includes(format)}
+              <CheckOption
+                id={`q${i}-images`}
                 checked={IMAGE_FORMATS.includes(format) && q.includeImages}
-                onChange={(e) => updateQuestion(i, { includeImages: e.target.checked })}
+                disabled={!IMAGE_FORMATS.includes(format)}
+                onChange={(v) => updateQuestion(i, { includeImages: v })}
+                label="Send figures to the corrector as images"
+                hint="Notebooks and generic documents; needs a vision-capable model."
               />
-              Send figures to the corrector as images (notebooks and generic documents, needs a vision model)
-            </label>
-          </div>
-        ))}
-      </div>
+            </div>
+          </CardContent>
+        </Card>
+      ))}
 
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setQuestions((qs) => [...qs, emptyQuestion()])}
-          className="text-sm text-slate-600 hover:underline"
-        >
-          + Add question
-        </button>
-        <button
-          type="submit"
-          disabled={
-            mutation.isPending ||
-            gradingScaleProblem(rowsToScale(gradingScaleRows)) !== null ||
-            weightsProblem(questions) !== null
-          }
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-        >
-          {isEdit ? 'Save changes' : 'Create rubric'}
-        </button>
-      </div>
-      {weightsProblem(questions) && <p className="text-sm text-red-600">{weightsProblem(questions)}</p>}
-      {mutation.isError && (
-        <p className="text-sm text-red-600">
-          {(mutation.error as { message?: string })?.message ??
-            (isEdit ? 'Failed to save changes.' : 'Failed to create rubric.')}
-        </p>
+      {weightProblem && (
+        <Alert variant="destructive">
+          <AlertDescription>{weightProblem}</AlertDescription>
+        </Alert>
       )}
+
+      <FormActions
+        pending={pending}
+        label={isEdit ? 'Save changes' : 'Create rubric'}
+        disabled={scaleProblem !== null || weightProblem !== null}
+        onCancel={onCancel}
+      >
+        <Button
+          type="button"
+          variant="outline"
+          className="mr-auto"
+          onClick={() => setQuestions((qs) => [...qs, emptyQuestion()])}
+        >
+          <Plus />
+          Add question
+        </Button>
+      </FormActions>
     </form>
+  )
+}
+
+function CheckOption({
+  id,
+  checked,
+  disabled,
+  onChange,
+  label,
+  hint,
+}: {
+  id: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (checked: boolean) => void
+  label: string
+  hint: string
+}) {
+  return (
+    <div className={`flex items-start gap-3 ${disabled ? 'opacity-50' : ''}`}>
+      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)} />
+      <div className="grid gap-0.5">
+        <Label htmlFor={id}>{label}</Label>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </div>
   )
 }

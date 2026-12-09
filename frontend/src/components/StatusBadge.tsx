@@ -1,20 +1,25 @@
 import type { SubmissionStatus } from '../api/types'
+import { Badge } from '@/components/ui/badge'
+import { Loader2 } from 'lucide-react'
 
-const STYLES: Record<SubmissionStatus, string> = {
-  pending: 'bg-slate-100 text-slate-700',
-  converting: 'bg-amber-100 text-amber-800',
-  segmenting: 'bg-amber-100 text-amber-800',
-  awaiting_segmentation: 'bg-violet-100 text-violet-800',
-  extracting: 'bg-amber-100 text-amber-800',
-  grading: 'bg-amber-100 text-amber-800',
-  graded: 'bg-emerald-100 text-emerald-800',
-  failed: 'bg-red-100 text-red-800',
+const VARIANT: Record<SubmissionStatus, 'muted' | 'info' | 'warning' | 'success' | 'destructive'> = {
+  pending: 'muted',
+  converting: 'info',
+  segmenting: 'info',
+  awaiting_segmentation: 'warning',
+  extracting: 'info',
+  grading: 'info',
+  graded: 'success',
+  failed: 'destructive',
 }
+
+const WORKING: SubmissionStatus[] = ['converting', 'segmenting', 'extracting', 'grading']
 
 export default function StatusBadge({ status }: { status: SubmissionStatus }) {
   return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${STYLES[status]}`}>
+    <Badge variant={VARIANT[status]} className="capitalize">
+      {WORKING.includes(status) && <Loader2 className="size-3 animate-spin" />}
       {status.replaceAll('_', ' ')}
-    </span>
+    </Badge>
   )
 }

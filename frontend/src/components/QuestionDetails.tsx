@@ -1,12 +1,14 @@
+import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Question } from '../api/types'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 /**
  * The question's grading aids (rubric-wide context, question context,
  * instructions, model answer, expected points), each collapsed by default:
  * wherever this shows up the focus is the student's answer, these are just
  * one click away when the grade needs checking. Used by the grading
- * overview's cell modal and the submission page.
+ * overview's cell dialog and the submission page.
  */
 export default function QuestionDetails({
   question,
@@ -38,14 +40,15 @@ export default function QuestionDetails({
     })
   }
   return (
-    <div className="mb-3 divide-y divide-slate-100 rounded border border-slate-200">
+    <div className="divide-y rounded-md border">
       {sections.map(({ label, content }) => (
-        <details key={label} className="px-3 py-1.5">
-          <summary className="cursor-pointer text-xs font-medium uppercase text-slate-400 hover:text-slate-600">
+        <Collapsible key={label} className="group/qd px-3 py-1.5">
+          <CollapsibleTrigger className="flex w-full items-center gap-1 text-left text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground">
+            <ChevronRight className="size-3.5 transition-transform group-data-[state=open]/qd:rotate-90" />
             {label}
-          </summary>
-          <div className="mt-1 pb-1 text-sm text-slate-600">{content}</div>
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-1 pb-1 pl-4.5 text-sm text-muted-foreground">{content}</CollapsibleContent>
+        </Collapsible>
       ))}
     </div>
   )

@@ -1,12 +1,12 @@
-# Single rule: everything goes to the frontend's nginx, which serves the SPA
-# and proxies /api/ to the api Service. No controller-specific rewrites.
+# Single rule: everything goes to the frontend (Next.js server), which serves
+# the UI and proxies /api/ to the api Service. No controller-specific rewrites.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: aitana
   annotations:
     # ingress-nginx defaults to a 1m request body, which breaks uploads.
-    # Keep in sync with the frontend's MAX_BODY_SIZE.
+    # The frontend's own proxy has no body limit; this one is the cap.
     nginx.ingress.kubernetes.io/proxy-body-size: 200m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"

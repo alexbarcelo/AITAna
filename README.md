@@ -18,7 +18,7 @@ gotchas, and conventions worth knowing before changing the code.
 ## Architecture
 
 ```
-React (Vite) --> FastAPI --> PostgreSQL (students, courses, editions, rubrics, submissions)
+Next.js (React) --> FastAPI --> PostgreSQL (students, courses, editions, rubrics, submissions)
                           --> MinIO (raw submission files)
                           --> Gotenberg (.docx -> PDF, LibreOffice)
                           --> enqueues grading on Redis/Celery
@@ -156,7 +156,7 @@ GUI (DbGate) is at http://localhost:8081 with `docker compose up`.
 And the frontend:
 
 ```bash
-cd frontend && npm install && cp .env.example .env && npm run dev
+cd frontend && npm install && npm run dev   # http://localhost:3000, proxies /api to API_UPSTREAM (default http://localhost:8080)
 ```
 
 Or bring up everything at once: `docker compose up`.
@@ -185,7 +185,7 @@ src/aitana/
                  notebook, generic_document), prompt building, LLM provider factory
   api/           FastAPI app, routers and request/response schemas
   worker/        Celery app + the background tasks (conversion, grading)
-frontend/        React + TypeScript + Vite app (nginx/ = production proxy config)
+frontend/        Next.js + TypeScript + shadcn/ui app (its /api route proxies to the API)
 deploy/          Kustomize manifests (base + example overlay)
 skills/          Agent skills (rubric-creation: writing rubric YAML)
 tests/           pytest suite (API routers + grading logic)
@@ -202,7 +202,7 @@ Note that the OpenAPI json file is available at http://localhost:8080/openapi.js
 
 ## Creating a rubric
 
-The frontend's Rubrics page offers both ways to create one: upload a YAML
+The frontend's "New rubric" page (Rubrics -> New rubric) offers both ways to create one: upload a YAML
 file, or fill in a form (title + a dynamic list of questions). Via the API
 directly:
 
@@ -337,9 +337,9 @@ after overriding some of them) without re-grading anything else. Without
 `general_feedback_instructions`, no general feedback is written.
 
 **The level is decided in a second step.** Once the LLM has written its
-feedback, a "System One" decision model (configured with
-`DECISION_PROVIDER`/`DECISION_MODEL`, see `.env.example`: an OpenRouter
-decision model or Gemini's) reads the question material, the student's
+feedback, a "System One" decision model (an OpenRouter decision model or
+Gemini's, chosen in **Settings > Models**; until one is chosen there,
+`DECISION_PROVIDER`/`DECISION_MODEL` from `.env` apply, see `.env.example`) reads the question material, the student's
 answer and that feedback -- but not the LLM's proposed level, and no
 images -- and picks one of the rubric's levels, with a probability for each.
 That pick is the answer's level; the LLM's proposal is kept for reference.
@@ -358,9 +358,9 @@ at the top level), in %. Both show in the grading overview (greyed out as
 partial while a question is still ungraded) and in the general feedback CSV
 (left blank there until every question that counts is graded).
 
-Grading models are managed in the web UI: the **Model** picker (top right)
-selects the *active* model this browser grades with, and **Manage models...**
-registers new ones (provider + model identifier, e.g. `openai` /
+Grading models are managed in the web UI, under **Settings > Models**: pick
+the *active* model this browser grades with (⋯ → **Use in this browser**),
+register new ones (provider + model identifier, e.g. `openai` /
 `gpt-4o-mini`, plus an optional reasoning effort), marks one as the *default* (used when nothing else is
 picked) and others as favorites. Only providers whose package is installed
 and whose key (or, for Ollama, `OLLAMA_BASE_URL`) is set in `.env` can be

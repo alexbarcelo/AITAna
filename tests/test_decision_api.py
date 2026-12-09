@@ -16,8 +16,8 @@ _SETTINGS = {"decision_provider": "openrouter", "decision_model": "microsoft/dec
 
 def _configure(monkeypatch, *, available: bool, fake: FakeDecisionModel | None = None) -> None:
     configured = Settings(**_SETTINGS)
-    for module in ("aitana.api.routers.rubrics", "aitana.api.routers.submissions"):
-        monkeypatch.setattr(f"{module}.get_settings", lambda: configured)
+    # The decision model is resolved in the llm router (saved choice, else
+    # these settings) for every endpoint that uses it.
     monkeypatch.setattr(llm_router, "get_settings", lambda: configured)
     if available:
         monkeypatch.setenv("OPENROUTER_API_KEY", "fake")
@@ -58,9 +58,60 @@ async def test_decision_model_status(client, monkeypatch):
     assert body == {
         "provider": "openrouter",
         "model": "microsoft/decision-1",
+        "source": "environment",
         "available": True,
         "unavailable_reason": None,
+        "environment_provider": "openrouter",
+        "environment_model": "microsoft/decision-1",
     }
+
+
+async def test_saved_decision_model_overrides_the_environment(client, monkeypatch):
+    _configure(monkeypatch, available=True)
+    resp = await client.put("/llm/decision-model", json={"provider": "openrouter", "model": " other/decider "})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert (body["provider"], body["model"], body["source"], body["available"]) == (
+        "openrouter",
+        "other/decider",
+        "saved",
+        True,
+    )
+    assert body["environment_model"] == "microsoft/decision-1"
+    # Saving again updates the one row instead of adding another.
+    await client.put("/llm/decision-model", json={"provider": "openrouter", "model": "third/decider"})
+    assert (await client.get("/llm/decision-model")).json()["model"] == "third/decider"
+
+    body = (await client.delete("/llm/decision-model")).json()
+    assert (body["model"], body["source"]) == ("microsoft/decision-1", "environment")
+
+
+async def test_saved_decision_model_is_what_grading_uses(client, db, monkeypatch):
+    _configure(monkeypatch, available=True)
+    built = []
+    monkeypatch.setattr(
+        "aitana.grading.llm.get_decision_model", lambda provider, model, **_: built.append((provider, model))
+    )
+    await client.put("/llm/decision-model", json={"provider": "openrouter", "model": "saved/decider"})
+    await llm_router.load_decision_setup(db)
+    assert built == [("openrouter", "saved/decider")]
+
+
+async def test_set_decision_model_validation(client, monkeypatch):
+    _configure(monkeypatch, available=False)
+    unknown = await client.put("/llm/decision-model", json={"provider": "typesafe", "model": "jev"})
+    assert unknown.status_code == 422 and "Unknown decision provider" in unknown.json()["detail"]
+    blank = await client.put("/llm/decision-model", json={"provider": "openrouter", "model": "  "})
+    assert blank.status_code == 422
+    unavailable = await client.put("/llm/decision-model", json={"provider": "openrouter", "model": "m"})
+    assert unavailable.status_code == 422 and "OPENROUTER_API_KEY" in unavailable.json()["detail"]
+
+
+async def test_decision_providers(client, monkeypatch):
+    _configure(monkeypatch, available=True)
+    providers = {p["name"]: p for p in (await client.get("/llm/decision-providers")).json()}
+    assert providers["openrouter"]["available"] is True
+    assert "google_genai" in providers
 
 
 async def test_test_answer_level_comes_from_the_decision_model(client, monkeypatch):

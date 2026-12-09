@@ -10,14 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...db import RUBRIC_LOADS, Batch, Course, Edition, Rubric, Submission
 from ...db.session import get_session
-from ...grading.decision import DecisionSetup, final_grade
+from ...grading.decision import final_grade
 from ...grading.grading import grade_answer
 from ...grading.llm import get_chat_model
 from ...grading.models import Grade, GradeDecision, SubmissionFormat
-from ...settings import get_settings
 from ...slugify import slugify
 from ..schemas import RubricIn, RubricOut
-from .llm import MODEL_ID_QUERY, require_llm_model
+from .llm import MODEL_ID_QUERY, load_decision_setup, require_llm_model
 
 router = APIRouter(prefix="/rubrics", tags=["rubrics"])
 
@@ -365,8 +364,7 @@ async def test_rubric_answer(
         return TestAnswerResult(**llm_grade.model_dump())
     # Same two steps as real grading: the decision model picks the level
     # from the LLM's feedback (never fails the request, see decide_level).
-    settings = get_settings()
-    setup = DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+    setup = await load_decision_setup(session)
     decision = await setup.decide(
         question, payload.answer, llm_grade, rubric.grading_scale, rubric_context=rubric.context
     )

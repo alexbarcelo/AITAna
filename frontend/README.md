@@ -1,21 +1,34 @@
 # AITAna frontend
 
-React + TypeScript + Vite, talking to the FastAPI backend in `../src/aitana`.
+Next.js (App Router) + TypeScript + shadcn/ui, talking to the FastAPI backend
+in `../src/aitana` through its own `/api` proxy route. See AGENTS.md
+("Frontend UI conventions") for the layout and table conventions.
 
 - **TanStack Query** for server state (`src/api/hooks.ts`), polling a submission's
   status while grading is in progress.
-- **React Router** for pages (`src/pages/`).
-- **Tailwind v4** for styling.
-- **openapi-fetch** for a typed API client (`src/api/client.ts`), using types
-  generated from the backend's OpenAPI schema (`src/api/schema.ts`).
+- **App Router** for routing: `src/app/**/page.tsx` wrap the client views in
+  `src/views/`.
+- **Tailwind v4 + shadcn/ui** (`src/components/ui/`) for styling, light/dark
+  theme tokens in `src/app/globals.css`.
+- **openapi-fetch** for a typed API client (`src/api/client.ts`, always
+  same-origin `/api`), using types generated from the backend's OpenAPI schema
+  (`src/api/schema.ts`).
+- **`/api` proxy**: `src/app/api/[...path]/route.ts` forwards to
+  `API_UPSTREAM` (read at runtime, default `http://localhost:8080`).
 
 ## Setup
 
 ```bash
 npm install
-cp .env.example .env   # VITE_API_URL, defaults to http://localhost:8080
-npm run dev
+npm run dev            # http://localhost:3000
+# backend elsewhere? API_UPSTREAM=http://host:port npm run dev
 ```
+
+`npm run build && npm start` runs the production server; `npm run lint`
+(oxlint) and `npm run format` (Prettier) are what CI checks.
+
+To add a shadcn component: `npx shadcn@latest add <name>` (config in
+`components.json`).
 
 ## Regenerating API types
 

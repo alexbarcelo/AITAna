@@ -8,18 +8,34 @@ default model when it's absent. `require_llm_model` is that shared check.
 """
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...db import GLOBAL_USER_KEY, FavoriteLlmModel, LlmModel, LlmModelNotFound, favorite_model_ids, resolve_llm_model
+from ...db import (
+    DEPLOYMENT_SCOPE,
+    GLOBAL_USER_KEY,
+    DecisionModelSetting,
+    FavoriteLlmModel,
+    LlmModel,
+    LlmModelNotFound,
+    favorite_model_ids,
+    get_decision_setting,
+    resolve_decision_config,
+    resolve_llm_model,
+    utcnow,
+)
 from ...db.session import get_session
+from ...grading.decision import DecisionSetup
 from ...grading.llm import (
+    DECISION_PROVIDER_REQUIREMENTS,
     PROVIDER_REQUIREMENTS,
     REASONING_EFFORTS,
     ReasoningEffort,
+    decision_provider_requirement_reason,
     decision_provider_unavailable_reason,
     provider_unavailable_reason,
 )
@@ -70,25 +86,48 @@ class LlmModelUpdate(BaseModel):
 
 
 class DecisionModelStatus(BaseModel):
-    """The deployment's decision model (settings, not the `LlmModel`
-    registry -- see grading/decision.py), which decides every graded
-    answer's final level."""
+    """The deployment's decision model (not part of the `LlmModel` registry
+    -- see grading/decision.py), which decides every graded answer's final
+    level. `source`: `"saved"` (chosen in the UI), `"environment"` (the
+    `DECISION_*` settings, used while nothing is saved) or `None`.
+    `environment_provider`/`environment_model` are what removing the saved
+    choice falls back to."""
 
     provider: str | None
     model: str | None
+    source: Literal["saved", "environment"] | None = None
     available: bool
     unavailable_reason: str | None = None
+    environment_provider: str | None = None
+    environment_model: str | None = None
 
 
-def decision_model_status() -> DecisionModelStatus:
+class DecisionModelChoice(BaseModel):
+    provider: str
+    model: str
+
+
+async def decision_model_status(session: AsyncSession) -> DecisionModelStatus:
     settings = get_settings()
-    reason = decision_provider_unavailable_reason(settings.decision_provider, settings.decision_model)
+    config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
+    reason = decision_provider_unavailable_reason(config.provider, config.model)
     return DecisionModelStatus(
-        provider=settings.decision_provider,
-        model=settings.decision_model,
+        provider=config.provider,
+        model=config.model,
+        source=config.source,
         available=reason is None,
         unavailable_reason=reason,
+        environment_provider=settings.decision_provider or None,
+        environment_model=settings.decision_model or None,
     )
+
+
+async def load_decision_setup(session: AsyncSession) -> DecisionSetup:
+    """The decision model to grade with right now (saved choice, else the
+    environment's), built once per grading run or request."""
+    settings = get_settings()
+    config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
+    return DecisionSetup.from_config(config.provider, config.model, settings.decision_timeout)
 
 
 async def require_llm_model(session: AsyncSession, model_id: int | None) -> LlmModel:
@@ -187,10 +226,61 @@ async def list_providers() -> list[LlmProvider]:
     return providers
 
 
+@router.get("/decision-providers", response_model=list[LlmProvider])
+async def list_decision_providers() -> list[LlmProvider]:
+    """Every known decision-model provider with whether it's usable here
+    (same rule as `GET /llm/providers`, own list: decision models aren't
+    chat models)."""
+    return [
+        LlmProvider(
+            name=name,
+            available=(reason := decision_provider_requirement_reason(name)) is None,
+            unavailable_reason=reason,
+        )
+        for name in DECISION_PROVIDER_REQUIREMENTS
+    ]
+
+
 @router.get("/decision-model", response_model=DecisionModelStatus)
-async def get_decision_model_status() -> DecisionModelStatus:
-    """The configured decision model and whether it's usable here."""
-    return decision_model_status()
+async def get_decision_model_status(session: AsyncSession = Depends(get_session)) -> DecisionModelStatus:
+    """The decision model in use and whether it's usable here."""
+    return await decision_model_status(session)
+
+
+@router.put("/decision-model", response_model=DecisionModelStatus)
+async def set_decision_model(
+    payload: DecisionModelChoice, session: AsyncSession = Depends(get_session)
+) -> DecisionModelStatus:
+    """Choose the deployment's decision model; overrides the `DECISION_*`
+    settings until removed. Applies to gradings started from now on. `422`
+    for an unknown or unusable provider, or a blank model."""
+    provider, model = payload.provider.strip(), payload.model.strip()
+    if provider not in DECISION_PROVIDER_REQUIREMENTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown decision provider {provider!r} (expected one of: {', '.join(DECISION_PROVIDER_REQUIREMENTS)})",
+        )
+    if not model:
+        raise HTTPException(status_code=422, detail="The model identifier can't be blank")
+    if (reason := decision_provider_requirement_reason(provider)) is not None:
+        raise HTTPException(status_code=422, detail=f"Decision provider {provider} is unavailable: {reason}")
+    setting = await get_decision_setting(session)
+    if setting is None:
+        setting = DecisionModelSetting(scope=DEPLOYMENT_SCOPE, provider=provider, model=model)
+        session.add(setting)
+    else:
+        setting.provider, setting.model, setting.updated_at = provider, model, utcnow()
+    await session.commit()
+    return await decision_model_status(session)
+
+
+@router.delete("/decision-model", response_model=DecisionModelStatus)
+async def reset_decision_model(session: AsyncSession = Depends(get_session)) -> DecisionModelStatus:
+    """Forget the saved choice: the `DECISION_*` settings apply again (or no
+    decision model, if they're unset)."""
+    await session.execute(delete(DecisionModelSetting).where(DecisionModelSetting.scope == DEPLOYMENT_SCOPE))
+    await session.commit()
+    return await decision_model_status(session)
 
 
 @router.get("/models", response_model=list[LlmModelView])

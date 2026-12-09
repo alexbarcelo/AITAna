@@ -380,6 +380,26 @@ class LlmModel(Base):
 GLOBAL_USER_KEY = "global"
 
 
+class DecisionModelSetting(Base):
+    """The decision model chosen from the UI (Settings > Models): one row per
+    deployment at most (`scope` is unique, always `DEPLOYMENT_SCOPE` for
+    now). No row = fall back to the `DECISION_PROVIDER`/`DECISION_MODEL`
+    settings. Like `LlmModel`, no credentials: keys stay in the
+    environment."""
+
+    __tablename__ = "decision_model_settings"
+
+    id: Mapped[int] = _pk()
+    scope: Mapped[str] = mapped_column(String(32), unique=True)
+    provider: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# The decision model is deployment-wide (not a per-user preference).
+DEPLOYMENT_SCOPE = "deployment"
+
+
 class FavoriteLlmModel(Base):
     """A user's favorite grading model (the model picker lists favorites
     first). Deleting a model removes it from every favorites list."""
@@ -408,6 +428,8 @@ __all__ = [
     "Course",
     "Edition",
     "FavoriteLlmModel",
+    "DEPLOYMENT_SCOPE",
+    "DecisionModelSetting",
     "GLOBAL_USER_KEY",
     "GradingTrace",
     "LlmModel",

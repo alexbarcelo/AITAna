@@ -28,14 +28,8 @@ import type {
   TestAnswerResult,
 } from './types'
 
-async function unwrap<T>(promise: Promise<{ data?: T; error?: unknown }>): Promise<T> {
-  const { data, error } = await promise
-  if (error) throw error
-  return data as T
-}
-
-/** Error thrown by `unwrapWithStatus`: carries the HTTP status (so a caller
- * can react to e.g. a `409` specifically) and FastAPI's `detail` message. */
+/** Every failed request throws this: the HTTP status (so a caller can react
+ * to e.g. a `409` specifically) and FastAPI's `detail` as the message. */
 export class ApiError extends Error {
   readonly status: number
 
@@ -45,14 +39,34 @@ export class ApiError extends Error {
   }
 }
 
-/** Like `unwrap`, for callers that need to tell error statuses apart. */
-async function unwrapWithStatus<T>(promise: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+/** FastAPI's `detail`: a string, or (422) a list of `{loc, msg}` errors. */
+function detailMessage(detail: unknown, status: number): string {
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((d) => {
+        const item = d as { loc?: unknown[]; msg?: unknown }
+        const where = Array.isArray(item.loc) ? item.loc.filter((l) => l !== 'body').join('.') : ''
+        return typeof item.msg === 'string' ? (where ? `${where}: ${item.msg}` : item.msg) : null
+      })
+      .filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
+  return `Request failed (${status})`
+}
+
+async function unwrap<T>(promise: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await promise
-  if (error !== undefined) {
-    const detail = (error as { detail?: unknown })?.detail
-    throw new ApiError(response.status, typeof detail === 'string' ? detail : `Request failed (${response.status})`)
+  if (error !== undefined || !response.ok) {
+    throw new ApiError(response.status, detailMessage((error as { detail?: unknown })?.detail, response.status))
   }
   return data as T
+}
+
+/** A readable message for any error a hook can throw. */
+export function errorMessage(error: unknown, fallback = 'Something went wrong.'): string {
+  if (error instanceof Error && error.message) return error.message
+  return fallback
 }
 
 /** Newest-first by `created_at` -- used for every course/edition dropdown so
@@ -102,16 +116,37 @@ export function useImportStudents() {
   })
 }
 
-// ---- Courses ----
+export function useUpdateStudent() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: number
+      student_id: string
+      name: string
+      email: string | null
+      username: string | null
+    }) => unwrap(client.PUT('/students/{student_id}', { params: { path: { student_id: id } }, body })),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['students'] })
+      // Submissions embed their student.
+      queryClient.invalidateQueries({ queryKey: ['submissions'] })
+    },
+  })
+}
 
 export function useDeleteStudent() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (studentId: number) =>
-      unwrapWithStatus(client.DELETE('/students/{student_id}', { params: { path: { student_id: studentId } } })),
+      unwrap(client.DELETE('/students/{student_id}', { params: { path: { student_id: studentId } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['students'] }),
   })
 }
+
+// ---- Courses ----
 
 export function useCourses() {
   return useQuery({
@@ -124,6 +159,27 @@ export function useCreateCourse() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: { name: string; slug?: string }) => unwrap(client.POST('/courses', { body })) as Promise<Course>,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['courses'] }),
+  })
+}
+
+export function useUpdateCourse() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; name: string; slug?: string }) =>
+      unwrap(client.PUT('/courses/{course_id}', { params: { path: { course_id: id } }, body })) as Promise<Course>,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['courses'] })
+      // Rubrics embed their course.
+      queryClient.invalidateQueries({ queryKey: ['rubrics'] })
+    },
+  })
+}
+
+export function useDeleteCourse() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => unwrap(client.DELETE('/courses/{course_id}', { params: { path: { course_id: id } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['courses'] }),
   })
 }
@@ -144,6 +200,30 @@ export function useCreateEdition() {
   return useMutation({
     mutationFn: (body: { name: string; slug?: string }) =>
       unwrap(client.POST('/editions', { body })) as Promise<Edition>,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['editions'] }),
+  })
+}
+
+export function useUpdateEdition() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; name: string; slug?: string }) =>
+      unwrap(client.PUT('/editions/{edition_id}', { params: { path: { edition_id: id } }, body })) as Promise<Edition>,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['editions'] })
+      // Rubrics, batches and submissions embed their edition.
+      queryClient.invalidateQueries({ queryKey: ['rubrics'] })
+      queryClient.invalidateQueries({ queryKey: ['batches'] })
+      queryClient.invalidateQueries({ queryKey: ['submissions'] })
+    },
+  })
+}
+
+export function useDeleteEdition() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) =>
+      unwrap(client.DELETE('/editions/{edition_id}', { params: { path: { edition_id: id } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['editions'] }),
   })
 }
@@ -311,7 +391,7 @@ export function useDeleteRubric() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (rubricId: number) =>
-      unwrapWithStatus(client.DELETE('/rubrics/{rubric_id}', { params: { path: { rubric_id: rubricId } } })),
+      unwrap(client.DELETE('/rubrics/{rubric_id}', { params: { path: { rubric_id: rubricId } } })),
     onSuccess: (_data, rubricId) => {
       queryClient.removeQueries({ queryKey: ['rubrics', rubricId] })
       queryClient.invalidateQueries({ queryKey: ['rubrics'] })
@@ -398,7 +478,7 @@ export function useDeleteSubmission() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ submissionId, force = false }: { submissionId: number; force?: boolean }) =>
-      unwrapWithStatus(
+      unwrap(
         client.DELETE('/submissions/{submission_id}', {
           params: { path: { submission_id: submissionId }, query: { force } },
         }),
@@ -617,9 +697,7 @@ export function useDeleteBatch() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ batchId, force = false }: { batchId: number; force?: boolean }) =>
-      unwrapWithStatus(
-        client.DELETE('/batches/{batch_id}', { params: { path: { batch_id: batchId }, query: { force } } }),
-      ),
+      unwrap(client.DELETE('/batches/{batch_id}', { params: { path: { batch_id: batchId }, query: { force } } })),
     onSuccess: (_data, { batchId }) => {
       queryClient.removeQueries({ queryKey: ['batches', batchId] })
       queryClient.invalidateQueries({ queryKey: ['batches'] })
@@ -671,6 +749,21 @@ export function useCreateBatch() {
       queryClient.invalidateQueries({ queryKey: ['batches'] })
       queryClient.invalidateQueries({ queryKey: ['submissions'] })
     },
+  })
+}
+
+/** Re-grade every submission of a batch (`POST /batches/{id}/regrade`). */
+export function useRegradeBatch() {
+  const queryClient = useQueryClient()
+  const modelId = useActiveModelId()
+  return useMutation({
+    mutationFn: (batchId: number) =>
+      unwrap(
+        client.POST('/batches/{batch_id}/regrade', {
+          params: { path: { batch_id: batchId }, query: { model_id: modelId } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['submissions'] }),
   })
 }
 
@@ -793,6 +886,32 @@ export function useDecisionModel() {
   return useQuery({
     queryKey: ['llm', 'decision-model'],
     queryFn: () => unwrap(client.GET('/llm/decision-model')) as Promise<DecisionModelStatus>,
+  })
+}
+
+export function useDecisionProviders() {
+  return useQuery({
+    queryKey: ['llm', 'decision-providers'],
+    queryFn: () => unwrap(client.GET('/llm/decision-providers')) as Promise<LlmProvider[]>,
+  })
+}
+
+/** Save the deployment's decision model (overrides the `DECISION_*` settings). */
+export function useSetDecisionModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { provider: string; model: string }) =>
+      unwrap(client.PUT('/llm/decision-model', { body })) as Promise<DecisionModelStatus>,
+    onSuccess: (status) => queryClient.setQueryData(['llm', 'decision-model'], status),
+  })
+}
+
+/** Forget the saved decision model: back to the server's `DECISION_*` settings. */
+export function useResetDecisionModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(client.DELETE('/llm/decision-model')) as Promise<DecisionModelStatus>,
+    onSuccess: (status) => queryClient.setQueryData(['llm', 'decision-model'], status),
   })
 }
 

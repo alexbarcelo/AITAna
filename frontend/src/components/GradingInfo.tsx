@@ -1,4 +1,6 @@
+import { Info } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { AnsweredQuestion } from '../api/types'
 
 /**
@@ -54,8 +56,8 @@ const formatCost = (cost: number) => `$${cost < 0.01 ? cost.toPrecision(2) : cos
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-slate-400">{label}</dt>
-      <dd className="break-all text-slate-100">{children}</dd>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="break-all text-popover-foreground">{children}</dd>
     </>
   )
 }
@@ -64,7 +66,7 @@ function Section({ title, entries }: { title: string; entries: [string, unknown]
   if (entries.length === 0) return null
   return (
     <>
-      <dt className="col-span-2 mt-1.5 border-t border-slate-700 pt-1.5 text-[10px] uppercase tracking-wide text-slate-400">
+      <dt className="col-span-2 mt-1.5 border-t border-border pt-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
         {title}
       </dt>
       {entries.map(([key, value]) => (
@@ -76,24 +78,27 @@ function Section({ title, entries }: { title: string; entries: [string, unknown]
   )
 }
 
-/** The ⓘ trigger + popover; shown on hover and on keyboard focus. */
+/** The ⓘ trigger + details card; shown on hover and on keyboard focus. */
 function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className="group relative inline-flex">
-      <button
-        type="button"
-        aria-label={label}
-        className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-[10px] font-semibold leading-none text-slate-400 hover:border-slate-500 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-      >
-        i
-      </button>
-      <div
-        role="tooltip"
-        className="invisible absolute right-0 top-full z-20 mt-1 w-72 rounded-md bg-slate-800 p-3 text-xs opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Info className="size-4" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom"
+        align="end"
+        className="w-80 border bg-popover p-3 text-xs text-popover-foreground text-left shadow-lg [&>svg:last-child]:hidden"
       >
         {children}
-      </div>
-    </span>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -105,7 +110,7 @@ export function GradingInfoTooltip({ answer }: { answer: AnsweredQuestion }) {
     if (!answer.grade) return null
     return (
       <InfoPopover label="Grading details">
-        <p className="text-slate-200">
+        <p className="text-popover-foreground">
           No grading details recorded for this answer -- it was graded before they were tracked. Re-grade to capture
           them.
         </p>

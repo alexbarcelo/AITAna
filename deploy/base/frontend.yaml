@@ -16,8 +16,8 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 101
-        runAsGroup: 101
+        runAsUser: 10001
+        runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -27,8 +27,6 @@ spec:
             # Defaults baked into the image; listed here to make them visible.
             - name: API_UPSTREAM
               value: http://aitana-api:8080
-            - name: MAX_BODY_SIZE
-              value: 200m
           ports:
             - name: http
               containerPort: 8080
@@ -40,10 +38,10 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
+              cpu: 20m
               memory: 128Mi
+            limits:
+              memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

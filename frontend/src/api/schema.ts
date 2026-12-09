@@ -31,7 +31,12 @@ export interface paths {
         };
         /** Get Student */
         get: operations["get_student_students__student_id__get"];
-        put?: never;
+        /**
+         * Update Student
+         * @description Edit a roster entry (path id is the database id). `409` if the new
+         *     institutional `student_id` belongs to another student.
+         */
+        put: operations["update_student_students__student_id__put"];
         post?: never;
         /**
          * Delete Student
@@ -101,9 +106,19 @@ export interface paths {
         };
         /** Get Course */
         get: operations["get_course_courses__course_id__get"];
-        put?: never;
+        /**
+         * Update Course
+         * @description Rename a course. A blank `slug` is derived from `name`, as on creation;
+         *     `409` only if another course already has it.
+         */
+        put: operations["update_course_courses__course_id__put"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Course
+         * @description `409` while any rubric belongs to the course (counted first, for the
+         *     message; the foreign key would refuse anyway).
+         */
+        delete: operations["delete_course_courses__course_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -136,9 +151,19 @@ export interface paths {
         };
         /** Get Edition */
         get: operations["get_edition_editions__edition_id__get"];
-        put?: never;
+        /**
+         * Update Edition
+         * @description Rename an edition. A blank `slug` is derived from `name`, as on
+         *     creation; `409` only if another edition already has it.
+         */
+        put: operations["update_edition_editions__edition_id__put"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Edition
+         * @description `409` while any rubric, submission or batch references the edition
+         *     (counted first, for the message; the foreign keys would refuse anyway).
+         */
+        delete: operations["delete_edition_editions__edition_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -961,6 +986,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/llm/decision-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Decision Providers
+         * @description Every known decision-model provider with whether it's usable here
+         *     (same rule as `GET /llm/providers`, own list: decision models aren't
+         *     chat models).
+         */
+        get: operations["list_decision_providers_llm_decision_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/llm/decision-model": {
         parameters: {
             query?: never;
@@ -970,12 +1017,23 @@ export interface paths {
         };
         /**
          * Get Decision Model Status
-         * @description The configured decision model and whether it's usable here.
+         * @description The decision model in use and whether it's usable here.
          */
         get: operations["get_decision_model_status_llm_decision_model_get"];
-        put?: never;
+        /**
+         * Set Decision Model
+         * @description Choose the deployment's decision model; overrides the `DECISION_*`
+         *     settings until removed. Applies to gradings started from now on. `422`
+         *     for an unknown or unusable provider, or a blank model.
+         */
+        put: operations["set_decision_model_llm_decision_model_put"];
         post?: never;
-        delete?: never;
+        /**
+         * Reset Decision Model
+         * @description Forget the saved choice: the `DECISION_*` settings apply again (or no
+         *     decision model, if they're unset).
+         */
+        delete: operations["reset_decision_model_llm_decision_model_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1321,21 +1379,37 @@ export interface components {
              */
             created_at: string;
         };
+        /** DecisionModelChoice */
+        DecisionModelChoice: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+        };
         /**
          * DecisionModelStatus
-         * @description The deployment's decision model (settings, not the `LlmModel`
-         *     registry -- see grading/decision.py), which decides every graded
-         *     answer's final level.
+         * @description The deployment's decision model (not part of the `LlmModel` registry
+         *     -- see grading/decision.py), which decides every graded answer's final
+         *     level. `source`: `"saved"` (chosen in the UI), `"environment"` (the
+         *     `DECISION_*` settings, used while nothing is saved) or `None`.
+         *     `environment_provider`/`environment_model` are what removing the saved
+         *     choice falls back to.
          */
         DecisionModelStatus: {
             /** Provider */
             provider: string | null;
             /** Model */
             model: string | null;
+            /** Source */
+            source?: ("saved" | "environment") | null;
             /** Available */
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason?: string | null;
+            /** Environment Provider */
+            environment_provider?: string | null;
+            /** Environment Model */
+            environment_model?: string | null;
         };
         /**
          * DocumentImage
@@ -1860,6 +1934,17 @@ export interface components {
              */
             created_at: string;
         };
+        /** StudentUpdate */
+        StudentUpdate: {
+            /** Student Id */
+            student_id: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email?: string | null;
+            /** Username */
+            username?: string | null;
+        };
         /**
          * SubmissionFormat
          * @description Which file format a rubric's submissions are graded from.
@@ -2057,6 +2142,41 @@ export interface operations {
             };
         };
     };
+    update_student_students__student_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_student_students__student_id__delete: {
         parameters: {
             query?: never;
@@ -2203,6 +2323,70 @@ export interface operations {
             };
         };
     };
+    update_course_courses__course_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_course_courses__course_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_editions_editions_get: {
         parameters: {
             query?: never;
@@ -2275,6 +2459,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EditionOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_edition_editions__edition_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_edition_editions__edition_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3729,7 +3977,80 @@ export interface operations {
             };
         };
     };
+    list_decision_providers_llm_decision_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProvider"][];
+                };
+            };
+        };
+    };
     get_decision_model_status_llm_decision_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelStatus"];
+                };
+            };
+        };
+    };
+    set_decision_model_llm_decision_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionModelChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_decision_model_llm_decision_model_delete: {
         parameters: {
             query?: never;
             header?: never;

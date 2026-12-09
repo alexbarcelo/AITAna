@@ -243,8 +243,9 @@ def get_chat_model(
 #
 # A second, independent opinion on each grade from a "System One" decision
 # model (`langchain_core.decisions.BaseDecisionModel`): one per deployment,
-# configured by settings (`DECISION_PROVIDER`/`DECISION_MODEL`), not by the
-# `LlmModel` registry -- decision models aren't chat models. Same
+# chosen in the UI (`DecisionModelSetting`) or, failing that, by settings
+# (`DECISION_PROVIDER`/`DECISION_MODEL`); not part of the `LlmModel`
+# registry -- decision models aren't chat models. Same
 # "package + env var" availability rule as the chat providers above. The
 # OpenRouter one is this project's own adapter (no extra needed); Gemini's
 # comes from `langchain-google-genai` (`aitana[google]`).
@@ -258,13 +259,19 @@ _DECISION_PROVIDER_EXTRAS = {"google_genai": ("google", "langchain-google-genai"
 def decision_provider_unavailable_reason(provider: str | None, model: str | None) -> str | None:
     """`None` if the configured decision model can be used, else why not."""
     if not provider:
-        return "DECISION_PROVIDER is not set"
+        return "no decision model is configured (Settings > Models, or DECISION_PROVIDER/DECISION_MODEL)"
     requirement = DECISION_PROVIDER_REQUIREMENTS.get(provider)
     if requirement is None:
         return f"unknown decision provider {provider!r} (expected one of: {', '.join(DECISION_PROVIDER_REQUIREMENTS)})"
     if not model:
-        return "DECISION_MODEL is not set"
-    module_name, env_var = requirement
+        return "no decision model identifier is set (DECISION_MODEL)"
+    return decision_provider_requirement_reason(provider)
+
+
+def decision_provider_requirement_reason(provider: str) -> str | None:
+    """`None` if `provider` (a known decision provider) has its package and
+    credentials here, else why not."""
+    module_name, env_var = DECISION_PROVIDER_REQUIREMENTS[provider]
     if not _module_installed(module_name):
         extra, _ = _DECISION_PROVIDER_EXTRAS.get(provider, (provider, ""))
         return f"package not installed (pip install 'aitana[{extra}]')"

@@ -1,5 +1,10 @@
+'use client'
+
+import { Pencil, RefreshCw, Scale, Undo2 } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import {
+  errorMessage,
   useClearManualGrade,
   useDecisionModel,
   useReevaluateDecision,
@@ -8,17 +13,22 @@ import {
 } from '../api/hooks'
 import { effectiveGrade, type AnsweredQuestion, type GradingScale } from '../api/types'
 import { prettifyLevel } from '../lib/gradeColor'
-import GradingDecisionPanel from './GradingDecisionPanel'
-import GradeBadge from './GradeBadge'
 import { findLevel, formatLevelScore, orderedLevels } from '../lib/gradingScale'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import GradeBadge from './GradeBadge'
+import GradingDecisionPanel from './GradingDecisionPanel'
 
 /**
- * Feedback area of one answer card on the submission page, plus the TA's
- * manual override editor. An override is stored as `manual_grade` next to
- * the LLM's own `grade` (never replacing it -- see `AnsweredQuestion` in
- * `db/models.py`), so when one exists the LLM's suggestion is
- * still shown underneath; after a re-grade that's how a TA notices the LLM
- * now disagrees with their override (overrides survive re-grading).
+ * Feedback area of one answer, plus the TA's manual override editor. An
+ * override is stored as `manual_grade` next to the LLM's own `grade` (never
+ * replacing it -- see `AnsweredQuestion` in `db/models.py`), so when one
+ * exists the LLM's suggestion is still shown underneath; after a re-grade
+ * that's how a TA notices the LLM now disagrees with their override
+ * (overrides survive re-grading). Used on the submission page and in the
+ * grading overview's cell dialog.
  */
 export default function AnswerGradeEditor({
   submissionId,
@@ -39,62 +49,79 @@ export default function AnswerGradeEditor({
   const grade = effectiveGrade(answer)
   // Only an LLM-graded, non-blank answer has a decision to re-run.
   const canDecide = Boolean(answer.grade) && Boolean(answer.student_answer.trim() || answer.image_count)
+  const onError = (fallback: string) => (err: unknown) => toast.error(errorMessage(err, fallback))
 
   if (editing) {
     return <EditForm submissionId={submissionId} answer={answer} scale={scale} onDone={() => setEditing(false)} />
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {answer.error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
-          LLM grading failed: {answer.error} -- regrade this question to retry.
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>LLM grading failed: {answer.error} -- regrade this question to retry.</AlertDescription>
+        </Alert>
       )}
-      {grade && <p className="text-sm text-slate-600">{grade.feedback}</p>}
+      {grade && <p className="text-sm whitespace-pre-wrap">{grade.feedback}</p>}
       {answer.manual_grade && answer.grade && (
-        <div className="rounded border border-dashed border-slate-200 p-2 text-xs text-slate-500">
-          <span className="mr-2 font-medium">LLM suggested:</span>
-          <GradeBadge level={answer.grade.level} scale={scale} />
-          <p className="mt-1">{answer.grade.feedback}</p>
+        <div className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <span className="font-medium">LLM suggested:</span>
+            <GradeBadge level={answer.grade.level} scale={scale} />
+          </div>
+          <p className="whitespace-pre-wrap">{answer.grade.feedback}</p>
         </div>
       )}
       {answer.decision && <GradingDecisionPanel decision={answer.decision} scale={scale} />}
-      <div className="flex items-center gap-3 text-xs">
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          disabled={disabled}
-          className="font-medium text-slate-600 hover:underline disabled:opacity-50"
-        >
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)} disabled={disabled}>
+          <Pencil />
           {answer.manual_grade ? 'Edit grade' : grade ? 'Override grade' : 'Grade manually'}
-        </button>
+        </Button>
         {answer.manual_grade && (
-          <button
-            type="button"
-            onClick={() => clear.mutate({ submissionId, questionId: answer.question_id })}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              clear.mutate({ submissionId, questionId: answer.question_id }, { onError: onError('Failed to revert.') })
+            }
             disabled={disabled || clear.isPending}
-            className="text-slate-500 hover:underline disabled:opacity-50"
           >
+            <Undo2 />
             {answer.grade ? 'Revert to LLM grade' : 'Remove manual grade'}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          onClick={() => regrade.mutate({ submissionIds: [submissionId], questionId: answer.question_id })}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            regrade.mutate(
+              { submissionIds: [submissionId], questionId: answer.question_id },
+              {
+                onSuccess: () => toast.success('Question queued for re-grading.'),
+                onError: onError('Failed to trigger re-grading.'),
+              },
+            )
+          }
           disabled={disabled || regrade.isPending}
           title={
             'Ask the LLM to grade only this answer again (the file is re-extracted; other answers keep their grades' +
             (answer.manual_grade ? ', and your manual grade stays in place)' : ')')
           }
-          className="text-slate-500 hover:underline disabled:opacity-50"
         >
-          {regrade.isPending ? 'Re-grading...' : 'Regrade question'}
-        </button>
+          <RefreshCw className={regrade.isPending ? 'animate-spin' : undefined} />
+          Regrade question
+        </Button>
         {canDecide && (
-          <button
-            type="button"
-            onClick={() => reevaluate.mutate({ submissionId, questionId: answer.question_id })}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              reevaluate.mutate(
+                { submissionId, questionId: answer.question_id },
+                { onError: onError('Re-evaluation failed.') },
+              )
+            }
             disabled={disabled || reevaluate.isPending || decisionModel?.available === false}
             title={
               decisionModel?.available === false
@@ -102,18 +129,11 @@ export default function AnswerGradeEditor({
                 : "Ask the decision model to pick this answer's level again, from the LLM's existing feedback (no new LLM grading)" +
                   (answer.manual_grade ? '; your manual grade stays in place' : '')
             }
-            className="text-slate-500 hover:underline disabled:opacity-50"
           >
-            {reevaluate.isPending ? 'Re-evaluating...' : 'Re-evaluate grading decision'}
-          </button>
+            <Scale />
+            {reevaluate.isPending ? 'Re-evaluating...' : 'Re-evaluate decision'}
+          </Button>
         )}
-        {clear.isError && <span className="text-red-600">Failed to revert.</span>}
-        {reevaluate.isError && (
-          <span className="text-red-600">
-            {(reevaluate.error as { message?: string })?.message ?? 'Re-evaluation failed.'}
-          </span>
-        )}
-        {regrade.isError && <span className="text-red-600">Failed to trigger re-grading.</span>}
       </div>
     </div>
   )
@@ -143,43 +163,40 @@ function EditForm({
       className="space-y-2"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate({ submissionId, questionId: answer.question_id, grade: { level, feedback } }, { onSuccess: onDone })
+        save.mutate(
+          { submissionId, questionId: answer.question_id, grade: { level, feedback } },
+          { onSuccess: onDone, onError: (err) => toast.error(errorMessage(err, 'Failed to save the grade.')) },
+        )
       }}
     >
-      <select
-        value={level}
-        onChange={(e) => setLevel(e.target.value)}
-        className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-      >
-        {levels.map((l) => (
-          <option key={l.id} value={l.id}>
-            {prettifyLevel(l.id)} ({formatLevelScore(l.score)}) — {l.description}
-          </option>
-        ))}
-      </select>
-      <textarea
+      <Select value={level} onValueChange={setLevel}>
+        <SelectTrigger className="w-full" aria-label="Level">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {levels.map((l) => (
+            <SelectItem key={l.id} value={l.id}>
+              <span className="font-medium">{prettifyLevel(l.id)}</span>
+              <span className="text-muted-foreground">
+                ({formatLevelScore(l.score)}) — {l.description}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Textarea
         value={feedback}
         onChange={(e) => setFeedback(e.target.value)}
-        rows={3}
+        rows={4}
         placeholder="Feedback for the student"
-        className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
       />
-      {save.isError && <p className="text-sm text-red-600">Failed to save the grade.</p>}
       <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onDone}
-          className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
-        >
+        <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-        >
-          {save.isPending ? 'Saving...' : 'Save'}
-        </button>
+        </Button>
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending ? 'Saving...' : 'Save grade'}
+        </Button>
       </div>
     </form>
   )

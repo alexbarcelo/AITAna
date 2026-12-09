@@ -43,6 +43,7 @@ from ..db import (
     SegmentationSource,
     Submission,
     SubmissionStatus,
+    resolve_decision_config,
     resolve_llm_model,
 )
 from ..db.session import task_session
@@ -206,7 +207,7 @@ async def _grade_submission(
             only_question_id=only_question_id,
             images=extracted.images,
             rubric_context=rubric.context,
-            decision=decision_setup(),
+            decision=await decision_setup(session),
         )
         if failed := [a.question_id for a in submission.answers if a.error is not None]:
             # Every other question is graded and kept; a regrade of just
@@ -454,10 +455,12 @@ def _extract_segmented_submission(submission: Submission) -> ExtractionResult:
     return extract_segmented(markdown, segments, questions, images)
 
 
-def decision_setup() -> DecisionSetup:
-    """The configured decision model (settings `DECISION_*`)."""
+async def decision_setup(session: AsyncSession) -> DecisionSetup:
+    """The decision model chosen in the UI (`DecisionModelSetting`), else the
+    `DECISION_*` settings -- read when the grading run starts."""
     settings = get_settings()
-    return DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+    config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
+    return DecisionSetup.from_config(config.provider, config.model, settings.decision_timeout)
 
 
 def _rebuild_answers(

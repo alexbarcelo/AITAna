@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Provider: "openrouter" (OPENROUTER_API_KEY) or "google_genai"
     # (GOOGLE_API_KEY, `aitana[google]`). Unset/unusable = every decision
     # fails and grades keep the grading LLM's own level (flagged in the UI).
+    # A choice saved in the UI (Settings > Models, `DecisionModelSetting`)
+    # overrides provider/model; the timeout always comes from here.
     decision_provider: str | None = None
     decision_model: str | None = None
     decision_timeout: float = Field(default=60.0, gt=0)

@@ -50,6 +50,30 @@ async def get_student(student_id: int, session: AsyncSession = Depends(get_sessi
     return student
 
 
+class StudentUpdate(BaseModel):
+    student_id: str
+    name: str
+    email: str | None = None
+    username: str | None = None
+
+
+@router.put("/{student_id}", response_model=StudentOut)
+async def update_student(
+    student_id: int, payload: StudentUpdate, session: AsyncSession = Depends(get_session)
+) -> Student:
+    """Edit a roster entry (path id is the database id). `409` if the new
+    institutional `student_id` belongs to another student."""
+    student = await session.get(Student, student_id)
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if await session.scalar(select(Student).where(Student.student_id == payload.student_id, Student.id != student.id)):
+        raise HTTPException(status_code=409, detail=f"Student {payload.student_id!r} already exists")
+    for field, value in payload.model_dump().items():
+        setattr(student, field, value)
+    await session.commit()
+    return student
+
+
 @router.delete("/{student_id}", status_code=204)
 async def delete_student(student_id: int, session: AsyncSession = Depends(get_session)) -> None:
     """`409` if any submission is linked to this student. The foreign key

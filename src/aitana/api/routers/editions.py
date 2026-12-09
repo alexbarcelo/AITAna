@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...db import Edition
+from ...db import Batch, Edition, Rubric, Submission
 from ...db.session import get_session
 from ...slugify import slugify
 from ..schemas import EditionOut
@@ -38,3 +38,44 @@ async def get_edition(edition_id: int, session: AsyncSession = Depends(get_sessi
     if edition is None:
         raise HTTPException(status_code=404, detail="Edition not found")
     return edition
+
+
+async def _get_edition(session: AsyncSession, edition_id: int) -> Edition:
+    edition = await session.get(Edition, edition_id)
+    if edition is None:
+        raise HTTPException(status_code=404, detail="Edition not found")
+    return edition
+
+
+@router.put("/{edition_id}", response_model=EditionOut)
+async def update_edition(
+    edition_id: int, payload: EditionCreate, session: AsyncSession = Depends(get_session)
+) -> Edition:
+    """Rename an edition. A blank `slug` is derived from `name`, as on
+    creation; `409` only if another edition already has it."""
+    edition = await _get_edition(session, edition_id)
+    slug = payload.slug or slugify(payload.name)
+    if await session.scalar(select(Edition).where(Edition.slug == slug, Edition.id != edition.id)):
+        raise HTTPException(status_code=409, detail=f"Edition {slug!r} already exists")
+    edition.name = payload.name
+    edition.slug = slug
+    await session.commit()
+    return edition
+
+
+@router.delete("/{edition_id}", status_code=204)
+async def delete_edition(edition_id: int, session: AsyncSession = Depends(get_session)) -> None:
+    """`409` while any rubric, submission or batch references the edition
+    (counted first, for the message; the foreign keys would refuse anyway)."""
+    edition = await _get_edition(session, edition_id)
+    in_use = []
+    for model, noun in ((Rubric, "rubric"), (Submission, "submission"), (Batch, "batch")):
+        count = await session.scalar(select(func.count()).where(model.edition_id == edition.id))
+        if count:
+            in_use.append(f"{count} {noun}(s)")
+    if in_use:
+        raise HTTPException(
+            status_code=409, detail=f"Cannot delete {edition.name}: {', '.join(in_use)} use this edition."
+        )
+    await session.delete(edition)
+    await session.commit()

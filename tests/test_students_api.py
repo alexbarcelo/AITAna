@@ -360,3 +360,31 @@ async def test_delete_student_blocked_by_submissions(client):
     resp = await client.delete(f"/students/{created['id']}")
     assert resp.status_code == 409
     assert "1 submission(s)" in resp.json()["detail"]
+
+
+async def test_update_student(client):
+    created = (await client.post("/students", json={"student_id": "s1", "name": "Ada"})).json()
+    resp = await client.put(
+        f"/students/{created['id']}",
+        json={"student_id": "s1b", "name": "Ada Lovelace", "email": "ada@example.org", "username": "ada"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert (body["student_id"], body["name"], body["email"], body["username"]) == (
+        "s1b",
+        "Ada Lovelace",
+        "ada@example.org",
+        "ada",
+    )
+
+
+async def test_update_student_id_conflict(client):
+    await client.post("/students", json={"student_id": "s1", "name": "Ada"})
+    other = (await client.post("/students", json={"student_id": "s2", "name": "Alan"})).json()
+    resp = await client.put(f"/students/{other['id']}", json={"student_id": "s1", "name": "Alan"})
+    assert resp.status_code == 409
+
+
+async def test_update_student_not_found(client):
+    resp = await client.put("/students/999999999", json={"student_id": "x", "name": "X"})
+    assert resp.status_code == 404

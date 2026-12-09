@@ -1,3 +1,6 @@
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+
 /**
  * Upload-form option for generic-document rubrics (`SEGMENTED_FORMATS`): ask
  * the active model where each answer starts right after conversion. Either
@@ -11,15 +14,15 @@ export default function LlmSegmentationCheckbox({
   onChange: (checked: boolean) => void
 }) {
   return (
-    <div>
-      <label className="flex items-center gap-2 text-sm text-slate-700">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-        LLM-assisted segmentation
-      </label>
-      <p className="mt-1 text-xs text-slate-500">
-        Generic document: it's converted to text, then split into one answer per question. With this on, the active
-        model suggests the split. Either way, you review it before anything is graded.
-      </p>
+    <div className="flex items-start gap-3">
+      <Checkbox id="llm-segmentation" checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+      <div className="space-y-1">
+        <Label htmlFor="llm-segmentation">LLM-assisted segmentation</Label>
+        <p className="text-xs text-muted-foreground">
+          Generic document: it&apos;s converted to text, then split into one answer per question. With this on, the
+          active model suggests the split. Either way, you review it before anything is graded.
+        </p>
+      </div>
     </div>
   )
 }

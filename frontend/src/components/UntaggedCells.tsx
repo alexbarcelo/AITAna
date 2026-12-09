@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from 'next/link'
 import { submissionName, type Submission, type SubmissionRubric } from '../api/types'
 import { totalUntaggedCells } from '../lib/untaggedCells'
 
@@ -15,7 +15,7 @@ export function UntaggedCellsBadge({ count }: { count: number }) {
   if (count <= 0) return null
   return (
     <span
-      className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800"
+      className="rounded bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"
       title="Cells without the answer tag were joined into this answer (the student added or recreated cells below the question) -- double-check them"
     >
       {count} untagged cell{count === 1 ? '' : 's'}
@@ -29,7 +29,7 @@ export function UntaggedCellsSummary({ submission }: { submission: Submission })
   if (affected.length === 0) return null
   const titles = new Map(submission.rubric.questions.map((q) => [q.id, q.title]))
   return (
-    <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+    <div className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
       <p>
         <span className="font-medium">{totalUntaggedCells(submission.answers)} untagged cell(s)</span> were joined into{' '}
         {affected.length} answer(s) -- the student added or recreated cells outside the template's tagged ones:
@@ -71,15 +71,15 @@ export function UntaggedCellsReport({ submissions, rubric }: { submissions: Subm
   return (
     // Open by default (it's a "double-check this" flag); collapsible so it
     // can be put away once reviewed. The cell count stays in the summary.
-    <details open className="group rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-      <summary className="cursor-pointer font-medium text-amber-900">
+    <details open className="group rounded-lg border border-warning/30 bg-warning-soft p-4 text-sm text-foreground">
+      <summary className="cursor-pointer font-medium text-warning">
         Extraction report: untagged cells
-        <span className="ml-1 font-normal text-amber-800 group-open:hidden">
+        <span className="ml-1 font-normal text-warning group-open:hidden">
           ({total} cell(s) in {affected.length} submission(s))
         </span>
       </summary>
       <div className="mt-3 space-y-3">
-        <p className="text-amber-800">
+        <p className="text-warning">
           <span className="font-medium">{total}</span> cell(s) without the answer tag were joined into answers, across{' '}
           <span className="font-medium">{affected.length}</span> of {submissions.length} submission(s) and{' '}
           <span className="font-medium">{perQuestion.length}</span> question(s). Students added or recreated cells below
@@ -87,8 +87,8 @@ export function UntaggedCellsReport({ submissions, rubric }: { submissions: Subm
         </p>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <table className="w-full self-start rounded border border-amber-200 bg-white">
-            <thead className="text-left text-xs uppercase text-slate-500">
+          <table className="w-full self-start overflow-hidden rounded-md border bg-card">
+            <thead className="text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-3 py-1.5">Question</th>
                 <th className="px-3 py-1.5 text-right">Submissions</th>
@@ -97,13 +97,13 @@ export function UntaggedCellsReport({ submissions, rubric }: { submissions: Subm
             </thead>
             <tbody>
               {perQuestion.map((row) => (
-                <tr key={row.question.id} className="border-t border-slate-100">
+                <tr key={row.question.id} className="border-t border-border">
                   <td className="px-3 py-1.5">{row.question.title}</td>
                   <td className="px-3 py-1.5 text-right">{row.submissions}</td>
                   <td className="px-3 py-1.5 text-right">{row.cells}</td>
                 </tr>
               ))}
-              <tr className="border-t border-slate-200 font-medium">
+              <tr className="border-t border-border font-medium">
                 <td className="px-3 py-1.5">Total</td>
                 <td className="px-3 py-1.5 text-right">{affected.length}</td>
                 <td className="px-3 py-1.5 text-right">{total}</td>
@@ -111,8 +111,8 @@ export function UntaggedCellsReport({ submissions, rubric }: { submissions: Subm
             </tbody>
           </table>
 
-          <table className="w-full self-start rounded border border-amber-200 bg-white">
-            <thead className="text-left text-xs uppercase text-slate-500">
+          <table className="w-full self-start overflow-hidden rounded-md border bg-card">
+            <thead className="text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-3 py-1.5">Submission</th>
                 <th className="px-3 py-1.5">Questions (cells)</th>
@@ -120,13 +120,13 @@ export function UntaggedCellsReport({ submissions, rubric }: { submissions: Subm
             </thead>
             <tbody>
               {affected.map((s) => (
-                <tr key={s.id} className="border-t border-slate-100">
+                <tr key={s.id} className="border-t border-border">
                   <td className="px-3 py-1.5">
-                    <Link to={`/submissions/${s.id}`} className="hover:underline">
+                    <Link href={`/submissions/${s.id}`} className="link">
                       {submissionName(s) ?? 'Unmatched'}
                     </Link>
                   </td>
-                  <td className="px-3 py-1.5 text-slate-600">
+                  <td className="px-3 py-1.5 text-muted-foreground">
                     {s.answers
                       .filter((a) => a.untagged_cells > 0)
                       .map((a) => `${titles.get(a.question_id) ?? a.question_id} (${a.untagged_cells})`)

@@ -92,12 +92,13 @@ services:
       context: ./frontend
       target: dev
     ports:
-      - "5173:5173"
+      - "3000:3000"
     volumes:
       - ./frontend/src:/app/src
-      - ./frontend/index.html:/app/index.html
+      - ./frontend/public:/app/public
     environment:
-      VITE_API_URL: http://localhost:8080
+      # Server-side: the /api proxy route forwards here (docker network name).
+      API_UPSTREAM: http://api:8080
     depends_on:
       - api
 

@@ -15,16 +15,16 @@ kubectl apply -k deploy/overlays/example         # apply
 |--------------------|---------------------------------------|-----------------------------------------|
 | `aitana-api`       | `ghcr.io/alexbarcelo/aitana-api`      | FastAPI, Service on 8080                |
 | `aitana-worker`    | `ghcr.io/alexbarcelo/aitana-api`      | Celery, same image, different command   |
-| `aitana-frontend`  | `ghcr.io/alexbarcelo/aitana-frontend` | nginx: SPA + `/api/` proxy, Service 8080 |
+| `aitana-frontend`  | `ghcr.io/alexbarcelo/aitana-frontend` | Next.js server: UI + `/api/` proxy, Service 8080 |
 | `aitana-redis`     | `redis:7-alpine`                      | Celery broker only, no persistence      |
 | `aitana-gotenberg` | `gotenberg/gotenberg:8`               | `.docx` to PDF, stateless               |
 
-Resource names are fixed; don't add a `namePrefix`. The frontend's nginx
+Resource names are fixed; don't add a `namePrefix`. The frontend's `/api` proxy
 (`API_UPSTREAM`) and the `REDIS_URL`/`GOTENBERG_URL` config values refer to
 these names. For a second instance, use a second namespace.
 
-The browser only ever talks to the frontend. nginx serves the built SPA and
-forwards `/api/*` to `aitana-api` with the `/api` prefix stripped, so the
+The browser only ever talks to the frontend. Its Node server (Next.js,
+standalone) serves the UI and forwards `/api/*` to `aitana-api` with the `/api` prefix stripped, so the
 Ingress needs just one host rule and no controller-specific rewrites.
 
 ## What DevOps provides
@@ -51,7 +51,8 @@ The manifests reference these but don't create them:
     Anthropic provider, see the root `Dockerfile`)
 - **An Ingress controller and TLS.** The example `ingress.yaml` is written
   for ingress-nginx. Its default 1 MB body limit would break uploads, so the
-  example raises it to 200m, matching the frontend's `MAX_BODY_SIZE`.
+  example raises it to 200m (the frontend's own proxy has no limit, so this
+  is the effective cap) and the timeouts to 300 s.
 
 Non-secret settings live in the generated `aitana-config` ConfigMap (see
 `src/aitana/settings.py` for every option). Its name carries a content hash, so
@@ -83,7 +84,7 @@ editing `config.env` rolls the api and worker pods.
 - **Database connections.** Each api pod keeps a small connection pool; each
   worker task opens its own connection for the duration of the task (no
   pool), so expect roughly api pods x 5-15 plus worker concurrency in use.
-- **Everything runs as non-root** (backend uid 10001, nginx 101, redis 999,
+- **Everything runs as non-root** (backend and frontend uid 10001, redis 999,
   gotenberg 1001). The root filesystem is *not* read-only: the grading
   sandbox writes its Deno/Pyodide cache under `/app`.
 
