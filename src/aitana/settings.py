@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     # --concurrency. 1 = one question at a time (e.g. a local Ollama).
     grading_concurrency: int = Field(default=4, ge=1)
 
+    # The decision step of grading (grading/decision.py): a "System One"
+    # decision model picks every graded answer's final level, from the
+    # question material, the answer and the grading LLM's feedback.
+    # Provider: "openrouter" (OPENROUTER_API_KEY) or "google_genai"
+    # (GOOGLE_API_KEY, `aitana[google]`). Unset/unusable = every decision
+    # fails and grades keep the grading LLM's own level (flagged in the UI).
+    decision_provider: str | None = None
+    decision_model: str | None = None
+    decision_timeout: float = Field(default=60.0, gt=0)
+
     @field_validator("database_url")
     @classmethod
     def _asyncpg_driver(cls, value: str) -> str:

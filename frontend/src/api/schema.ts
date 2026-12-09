@@ -437,6 +437,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/submissions/{submission_id}/answers/{question_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reevaluate Grading Decision
+         * @description Re-run only the decision step for one answer (grading/decision.py):
+         *     the decision model picks the level again from the question material, the
+         *     answer and the LLM's existing feedback -- no LLM call, no re-extraction.
+         *     Synchronous (one quick call). The answer's `grade.level` becomes the new
+         *     pick; a manual grade stays in place on top of it.
+         *
+         *     `409` while the submission is being processed, `422` if the answer has
+         *     no LLM grade, is blank (nothing to decide) or there is no usable decision
+         *     model, `502` if the decision call fails (nothing is changed then, so a
+         *     good earlier decision is never replaced by a failure).
+         */
+        post: operations["reevaluate_grading_decision_submissions__submission_id__answers__question_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/submissions/{submission_id}/general-feedback": {
         parameters: {
             query?: never;
@@ -932,6 +961,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/llm/decision-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Decision Model Status
+         * @description The configured decision model and whether it's usable here.
+         */
+        get: operations["get_decision_model_status_llm_decision_model_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/llm/models": {
         parameters: {
             query?: never;
@@ -1089,6 +1138,7 @@ export interface components {
             } | null;
             /** Error */
             error?: string | null;
+            decision?: components["schemas"]["GradeDecision"] | null;
             manual_grade?: components["schemas"]["Grade"] | null;
             /** Manual Graded At */
             manual_graded_at?: string | null;
@@ -1272,6 +1322,22 @@ export interface components {
             created_at: string;
         };
         /**
+         * DecisionModelStatus
+         * @description The deployment's decision model (settings, not the `LlmModel`
+         *     registry -- see grading/decision.py), which decides every graded
+         *     answer's final level.
+         */
+        DecisionModelStatus: {
+            /** Provider */
+            provider: string | null;
+            /** Model */
+            model: string | null;
+            /** Available */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+        };
+        /**
          * DocumentImage
          * @description One image extracted while converting a generic document to Markdown,
          *     stored in object storage. `line` is the 1-based Markdown line holding its
@@ -1377,6 +1443,49 @@ export interface components {
             feedback: string;
         };
         /**
+         * GradeDecision
+         * @description How an answer's level was decided (`AnsweredQuestion.decision`),
+         *     by `grading/decision.py`'s `decide_level`.
+         *
+         *     Grading is two steps: the grading LLM reads the answer and writes the
+         *     feedback (it also proposes a level: `llm_level`); then a "System One"
+         *     decision model reads the question material, the answer and that
+         *     feedback -- **not** the LLM's level -- and picks the final level among
+         *     the rubric's grading levels, with a probability for each. Its `choice`
+         *     is the answer's `grade.level`. If the decision failed (`error`), the
+         *     grade falls back to `llm_level` and the decision can be re-run alone
+         *     (`POST /submissions/{id}/decision`).
+         */
+        GradeDecision: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Llm Level */
+            llm_level: string;
+            /** Choice */
+            choice?: string | null;
+            /** Probabilities */
+            probabilities?: {
+                [key: string]: number;
+            };
+            /** Confidence */
+            confidence?: number | null;
+            /** Usage */
+            usage?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Elapsed Seconds
+             * @default 0
+             */
+            elapsed_seconds: number;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Error */
+            error?: string | null;
+        };
+        /**
          * GradeTrace
          * @description Diagnostic record of one `grade_answer()` call -- everything beyond
          *     the `Grade` itself worth keeping around to later explain "why did the
@@ -1439,6 +1548,7 @@ export interface components {
             info?: {
                 [key: string]: unknown;
             };
+            decision?: components["schemas"]["GradeDecision"] | null;
         };
         /**
          * GradingLevel
@@ -1821,6 +1931,25 @@ export interface components {
             question_id: string;
             /** Answer */
             answer: string;
+        };
+        /**
+         * TestAnswerResult
+         * @description The final `Grade` (the decision model's level with the LLM's
+         *     feedback), plus how that level was decided. `decision` is `None` for a
+         *     blank answer (no model involved).
+         */
+        TestAnswerResult: {
+            /**
+             * Level
+             * @description Identifier of the assigned grading level (one of the rubric's grading_scale ids).
+             */
+            level: string;
+            /**
+             * Feedback
+             * @description Short (2-3 sentence), specific feedback addressed to the student: what they got right and, more importantly, what they are missing.
+             */
+            feedback: string;
+            decision?: components["schemas"]["GradeDecision"] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2432,7 +2561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Grade"];
+                    "application/json": components["schemas"]["TestAnswerResult"];
                 };
             };
             /** @description Validation Error */
@@ -2719,6 +2848,38 @@ export interface operations {
         };
     };
     clear_manual_grade_submissions__submission_id__answers__question_id__grade_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reevaluate_grading_decision_submissions__submission_id__answers__question_id__decision_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -3564,6 +3725,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LlmProvider"][];
+                };
+            };
+        };
+    };
+    get_decision_model_status_llm_decision_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionModelStatus"];
                 };
             };
         };

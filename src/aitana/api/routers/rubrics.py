@@ -10,9 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...db import RUBRIC_LOADS, Batch, Course, Edition, Rubric, Submission
 from ...db.session import get_session
+from ...grading.decision import DecisionSetup, final_grade
 from ...grading.grading import grade_answer
 from ...grading.llm import get_chat_model
-from ...grading.models import Grade, SubmissionFormat
+from ...grading.models import Grade, GradeDecision, SubmissionFormat
+from ...settings import get_settings
 from ...slugify import slugify
 from ..schemas import RubricIn, RubricOut
 from .llm import MODEL_ID_QUERY, require_llm_model
@@ -323,13 +325,21 @@ class TestAnswerRequest(BaseModel):
     answer: str
 
 
-@router.post("/{rubric_id}/test-answer", response_model=Grade)
+class TestAnswerResult(Grade):
+    """The final `Grade` (the decision model's level with the LLM's
+    feedback), plus how that level was decided. `decision` is `None` for a
+    blank answer (no model involved)."""
+
+    decision: GradeDecision | None = None
+
+
+@router.post("/{rubric_id}/test-answer", response_model=TestAnswerResult)
 async def test_rubric_answer(
     rubric_id: int,
     payload: TestAnswerRequest,
     model_id: int | None = MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
-) -> Grade:
+) -> TestAnswerResult:
     """Grade one free-typed answer against a single question of this rubric,
     synchronously, with no submission, file or background job involved --
     lets a rubric author try out wording changes and see the LLM's actual
@@ -346,8 +356,18 @@ async def test_rubric_answer(
         chat_model = get_chat_model(llm_model.provider, llm_model.model, reasoning_effort=llm_model.reasoning_effort)
         # A single quick "try it" call, awaited right here (grade_answer is
         # async) instead of going through the Celery pipeline.
-        return await grade_answer(
+        llm_grade = await grade_answer(
             chat_model, question, payload.answer, rubric.grading_scale, rubric_context=rubric.context
         )
     except Exception as exc:  # noqa: BLE001 -- surface any LLM/config failure as a clean error, not a raw 500
         raise HTTPException(status_code=502, detail=f"Grading failed: {exc}") from exc
+    if not payload.answer.strip():
+        return TestAnswerResult(**llm_grade.model_dump())
+    # Same two steps as real grading: the decision model picks the level
+    # from the LLM's feedback (never fails the request, see decide_level).
+    settings = get_settings()
+    setup = DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+    decision = await setup.decide(
+        question, payload.answer, llm_grade, rubric.grading_scale, rubric_context=rubric.context
+    )
+    return TestAnswerResult(**final_grade(llm_grade, decision).model_dump(), decision=decision)

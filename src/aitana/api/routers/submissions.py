@@ -23,6 +23,7 @@ from ...db import (
     SubmissionStatus,
 )
 from ...db.session import get_session
+from ...grading.decision import DecisionSetup, final_grade
 from ...grading.extraction import (
     FORMAT_FILE_INFO,
     SEGMENTED_FORMATS,
@@ -54,7 +55,7 @@ from ..feedback_export import (
     render_general_feedback_csv,
 )
 from ..schemas import SubmissionOut
-from .llm import MODEL_ID_QUERY, require_llm_model
+from .llm import MODEL_ID_QUERY, decision_model_status, require_llm_model
 
 logger = logging.getLogger(__name__)
 
@@ -477,6 +478,58 @@ async def clear_manual_grade(
     submission, i = await _get_editable_answer(session, submission_id, question_id)
     submission.answers[i].manual_grade = None
     submission.answers[i].manual_graded_at = None
+    flag_modified(submission, "answers")
+    submission.updated_at = datetime.now(UTC)
+    await session.commit()
+    return submission
+
+
+@router.post("/{submission_id}/answers/{question_id}/decision", response_model=SubmissionOut)
+async def reevaluate_grading_decision(
+    submission_id: int, question_id: str, session: AsyncSession = Depends(get_session)
+) -> Submission:
+    """Re-run only the decision step for one answer (grading/decision.py):
+    the decision model picks the level again from the question material, the
+    answer and the LLM's existing feedback -- no LLM call, no re-extraction.
+    Synchronous (one quick call). The answer's `grade.level` becomes the new
+    pick; a manual grade stays in place on top of it.
+
+    `409` while the submission is being processed, `422` if the answer has
+    no LLM grade, is blank (nothing to decide) or there is no usable decision
+    model, `502` if the decision call fails (nothing is changed then, so a
+    good earlier decision is never replaced by a failure)."""
+    submission, i = await _get_editable_answer(session, submission_id, question_id)
+    answer = submission.answers[i]
+    if answer.grade is None:
+        raise HTTPException(status_code=422, detail="This answer has no LLM grade to decide on -- regrade it first")
+    if not answer.student_answer.strip() and not answer.image_count:
+        raise HTTPException(status_code=422, detail="Blank answers get the blank level without a decision")
+    status = decision_model_status()
+    if not status.available:
+        raise HTTPException(status_code=422, detail=f"No usable decision model: {status.unavailable_reason}")
+
+    question = next((q for q in submission.rubric.questions if q.id == question_id), None)
+    if question is None:
+        raise HTTPException(status_code=422, detail=f"Question {question_id!r} is no longer in the rubric")
+    # The LLM's own grade: its feedback is unchanged by a decision, its level
+    # is kept on the previous decision.
+    llm_grade = Grade(
+        level=answer.decision.llm_level if answer.decision else answer.grade.level, feedback=answer.grade.feedback
+    )
+    settings = get_settings()
+    setup = DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+    decision = await setup.decide(
+        question,
+        answer.student_answer,
+        llm_grade,
+        submission.rubric.grading_scale,
+        rubric_context=submission.rubric.context,
+    )
+    if decision.error is not None:
+        raise HTTPException(status_code=502, detail=f"Grading decision failed: {decision.error}")
+
+    answer.grade = final_grade(llm_grade, decision)
+    answer.decision = decision
     flag_modified(submission, "answers")
     submission.updated_at = datetime.now(UTC)
     await session.commit()

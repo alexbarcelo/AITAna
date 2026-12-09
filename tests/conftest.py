@@ -28,6 +28,9 @@ from sqlalchemy.pool import NullPool
 # suite must never call it (environment beats .env in pydantic-settings, and
 # this runs before anything calls the cached get_settings()).
 os.environ["GOTENBERG_URL"] = ""
+# Same for the decision model (grading/decision.py): tests that need one
+# configure it themselves.
+os.environ["DECISION_PROVIDER"] = ""
 
 from aitana.api.main import app  # noqa: E402
 from aitana.db import LlmModel  # noqa: E402

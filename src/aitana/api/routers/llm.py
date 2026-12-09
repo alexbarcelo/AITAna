@@ -16,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...db import GLOBAL_USER_KEY, FavoriteLlmModel, LlmModel, LlmModelNotFound, favorite_model_ids, resolve_llm_model
 from ...db.session import get_session
-from ...grading.llm import PROVIDER_REQUIREMENTS, REASONING_EFFORTS, ReasoningEffort, provider_unavailable_reason
+from ...grading.llm import (
+    PROVIDER_REQUIREMENTS,
+    REASONING_EFFORTS,
+    ReasoningEffort,
+    decision_provider_unavailable_reason,
+    provider_unavailable_reason,
+)
 from ...settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -61,6 +67,28 @@ class LlmModelUpdate(BaseModel):
     # Required, not defaulted: `null` is a real value here ("provider's own
     # default"), so an omitted field must not silently mean "clear it".
     reasoning_effort: ReasoningEffort | None
+
+
+class DecisionModelStatus(BaseModel):
+    """The deployment's decision model (settings, not the `LlmModel`
+    registry -- see grading/decision.py), which decides every graded
+    answer's final level."""
+
+    provider: str | None
+    model: str | None
+    available: bool
+    unavailable_reason: str | None = None
+
+
+def decision_model_status() -> DecisionModelStatus:
+    settings = get_settings()
+    reason = decision_provider_unavailable_reason(settings.decision_provider, settings.decision_model)
+    return DecisionModelStatus(
+        provider=settings.decision_provider,
+        model=settings.decision_model,
+        available=reason is None,
+        unavailable_reason=reason,
+    )
 
 
 async def require_llm_model(session: AsyncSession, model_id: int | None) -> LlmModel:
@@ -157,6 +185,12 @@ async def list_providers() -> list[LlmProvider]:
         reason = provider_unavailable_reason(name)
         providers.append(LlmProvider(name=name, available=reason is None, unavailable_reason=reason))
     return providers
+
+
+@router.get("/decision-model", response_model=DecisionModelStatus)
+async def get_decision_model_status() -> DecisionModelStatus:
+    """The configured decision model and whether it's usable here."""
+    return decision_model_status()
 
 
 @router.get("/models", response_model=list[LlmModelView])

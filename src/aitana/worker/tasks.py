@@ -46,6 +46,7 @@ from ..db import (
     resolve_llm_model,
 )
 from ..db.session import task_session
+from ..grading.decision import DecisionSetup, final_grade
 from ..grading.extraction import FORMAT_FILE_INFO, SEGMENTED_FORMATS, extract_answers
 from ..grading.extraction.generic_document import (
     MARKDOWN_NAME,
@@ -65,6 +66,7 @@ from ..grading.models import (
     ExtractedImage,
     ExtractionResult,
     Grade,
+    GradeDecision,
     GradeTrace,
     GradingLevel,
     Question,
@@ -204,6 +206,7 @@ async def _grade_submission(
             only_question_id=only_question_id,
             images=extracted.images,
             rubric_context=rubric.context,
+            decision=decision_setup(),
         )
         if failed := [a.question_id for a in submission.answers if a.error is not None]:
             # Every other question is graded and kept; a regrade of just
@@ -451,6 +454,12 @@ def _extract_segmented_submission(submission: Submission) -> ExtractionResult:
     return extract_segmented(markdown, segments, questions, images)
 
 
+def decision_setup() -> DecisionSetup:
+    """The configured decision model (settings `DECISION_*`)."""
+    settings = get_settings()
+    return DecisionSetup.from_config(settings.decision_provider, settings.decision_model, settings.decision_timeout)
+
+
 def _rebuild_answers(
     questions: list[Question],
     extracted: ExtractionResult,
@@ -489,6 +498,7 @@ def _rebuild_answers(
                 answer.grade = prev.grade
                 answer.grading_info = prev.grading_info
                 answer.error = prev.error
+                answer.decision = prev.decision
         answers.append(answer)
     return answers
 
@@ -507,6 +517,7 @@ async def _grade_answers(
     images: dict[str, list[ExtractedImage]] | None = None,
     rubric_context: str | None = None,
     concurrency: int | None = None,
+    decision: DecisionSetup | None = None,
 ) -> None:
     """Grade the questions concurrently (at most `concurrency` LLM calls at
     once, default `GRADING_CONCURRENCY`), committing each result as soon as
@@ -531,33 +542,54 @@ async def _grade_answers(
     `only_question_id` skips every other question (no LLM call, no trace).
     `images` (`ExtractionResult.images`, by answer key) are attached only for
     questions with `include_images`.
+
+    `decision` (always passed by `_grade_submission`) runs the decision
+    step right after each question's LLM grading, in the same concurrency
+    slot: the decision model picks the final level from the LLM's feedback
+    (grading/decision.py). The answer's `grade` is that final grade,
+    `decision` records how it was reached; the trace keeps the LLM's own
+    grade plus the decision. Blank answers get no decision (no model is
+    called for them); a failed decision keeps the LLM's level and never
+    fails the question. `None` (tests) = the LLM's level, no decision.
     """
     limit = asyncio.Semaphore(concurrency or get_settings().grading_concurrency)
 
-    async def _grade_one(i: int, question: Question) -> tuple[int, Grade | None, GradeTrace | None, Exception | None]:
+    async def _grade_one(
+        i: int, question: Question
+    ) -> tuple[int, Grade | None, GradeTrace | None, Exception | None, GradeDecision | None]:
         captured_trace: GradeTrace | None = None
 
         def _capture(trace: GradeTrace) -> None:
             nonlocal captured_trace
             captured_trace = trace
 
+        student_answer = submission.answers[i].student_answer
+        answer_images = (images or {}).get(question.answer_key, []) if question.include_images else []
         async with limit:
             try:
-                grade = await grade_answer(
+                llm_grade = await grade_answer(
                     chat_model,
                     question,
-                    submission.answers[i].student_answer,
+                    student_answer,
                     grading_scale,
                     provider=provider,
                     model=model,
                     reasoning_effort=reasoning_effort,
                     on_trace=_capture,
-                    images=(images or {}).get(question.answer_key, []) if question.include_images else (),
+                    images=answer_images,
                     rubric_context=rubric_context,
                 )
             except Exception as exc:  # noqa: BLE001 -- recorded on the answer, the other questions go on
-                return i, None, None, exc
-        return i, grade, captured_trace, None
+                return i, None, None, exc, None
+            if decision is None or (captured_trace is not None and captured_trace.blank_short_circuit):
+                return i, llm_grade, captured_trace, None, None
+            # Text only: images reach the grading LLM, never the decision model.
+            grade_decision = await decision.decide(
+                question, student_answer, llm_grade, grading_scale, rubric_context=rubric_context
+            )
+        if captured_trace is not None:
+            captured_trace.decision = grade_decision
+        return i, final_grade(llm_grade, grade_decision), captured_trace, None, grade_decision
 
     pending = [
         asyncio.create_task(_grade_one(i, question))
@@ -566,8 +598,9 @@ async def _grade_answers(
     ]
     try:
         for next_done in asyncio.as_completed(pending):
-            i, grade, trace, exc = await next_done
+            i, grade, trace, exc, grade_decision = await next_done
             answer = submission.answers[i]
+            answer.decision = grade_decision
             if exc is not None:
                 logger.error("Grading %s of submission %s failed", questions[i].id, submission.id, exc_info=exc)
                 answer.grade = None

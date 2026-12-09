@@ -29,6 +29,21 @@ export function effectiveGrade(answer: AnsweredQuestion): Grade | null {
 export function effectiveGeneralFeedback(submission: Submission): string | null {
   return submission.manual_general_feedback || submission.general_feedback?.feedback || null
 }
+/** How an answer's level was decided (`grading/decision.py`): the decision
+ * model's pick among the levels, from the context, the answer and the LLM's
+ * feedback (not the LLM's level, kept as `llm_level`), with a probability
+ * per level. `error` = it failed and the grade keeps the LLM's level. */
+export type GradeDecision = components['schemas']['GradeDecision']
+/** `GET /llm/decision-model`: the deployment's decision model (settings). */
+export type DecisionModelStatus = components['schemas']['DecisionModelStatus']
+/** `POST /rubrics/{id}/test-answer`: the final grade plus its decision. */
+export type TestAnswerResult = components['schemas']['TestAnswerResult']
+
+/** Whether the answer's level is the LLM's own because the decision step
+ * failed (re-evaluate it to retry). Irrelevant once a TA graded it. */
+export function decisionFailed(answer: AnsweredQuestion): boolean {
+  return Boolean(answer.decision?.error) && !answer.manual_grade
+}
 export type SubmissionStatus = components['schemas']['SubmissionStatus']
 export type SubmissionFormat = components['schemas']['SubmissionFormat']
 export type StudentImportFormat = components['schemas']['StudentImportFormat']

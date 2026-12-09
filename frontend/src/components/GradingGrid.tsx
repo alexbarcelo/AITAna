@@ -7,6 +7,7 @@ import QuestionDetails from './QuestionDetails'
 import { ScoreBreakdownButton } from './ScoreBreakdown'
 import { GradeDistributionBar, GradingStatsSummary } from './GradeStats'
 import { UntaggedCellsBadge } from './UntaggedCells'
+import { DecisionFailedMarker } from './GradingDecisionPanel'
 import { gradeColor, prettifyLevel } from '../lib/gradeColor'
 import {
   formatRawScore,
@@ -21,6 +22,7 @@ import {
   effectiveGeneralFeedback,
   effectiveGrade,
   IN_PROGRESS_STATUSES,
+  decisionFailed,
   submissionName,
   type AnsweredQuestion,
   type Question,
@@ -159,6 +161,8 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
                   const clickable = Boolean(grade || (answer && !IN_PROGRESS_STATUSES.includes(s.status)))
                   const untagged = answer?.untagged_cells ?? 0
                   const untaggedNote = untagged > 0 ? ` -- ${untagged} untagged cell(s) joined into this answer` : ''
+                  const undecided = answer ? decisionFailed(answer) : false
+                  const decisionNote = undecided ? " -- grading decision failed, the LLM's proposed level is used" : ''
                   return (
                     <td key={q.id} className="p-1 text-center">
                       <button
@@ -172,7 +176,9 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
                               ? `LLM grading failed: ${answer.error}`
                               : clickable
                                 ? 'Not graded -- click to grade manually'
-                                : 'Not graded yet') + untaggedNote
+                                : 'Not graded yet') +
+                          untaggedNote +
+                          decisionNote
                         }
                         className="relative flex h-8 w-full min-w-20 items-center justify-center rounded disabled:cursor-default"
                         style={step ? { backgroundColor: step.hex } : undefined}
@@ -186,6 +192,7 @@ export default function GradingGrid({ submissions, rubric }: { submissions: Subm
                         {answer?.manual_grade && (
                           <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white ring-1 ring-slate-500" />
                         )}
+                        {undecided && <DecisionFailedMarker />}
                         {untagged > 0 && (
                           <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold leading-none text-amber-600">
                             +{untagged}
@@ -344,6 +351,12 @@ function GradeLegend({ scale }: { scale: SubmissionRubric['grading_scale'] }) {
       <span className="inline-flex items-center gap-1">
         <span className="text-[10px] font-semibold text-amber-600">+N</span>
         Untagged cells joined into the answer
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="rounded-sm bg-white px-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-slate-200">
+          ?
+        </span>
+        Grading decision failed (LLM's level used)
       </span>
     </div>
   )

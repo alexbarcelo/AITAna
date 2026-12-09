@@ -26,6 +26,7 @@ from ..grading.models import (
     ConvertedDocument,
     GeneralFeedback,
     Grade,
+    GradeDecision,
     GradeTrace,
     GradingLevel,
     Question,
@@ -220,10 +221,11 @@ class AnsweredQuestion(BaseModel):
     # Images attached to this answer's grading call (Question.include_images);
     # the images themselves are re-extracted from the file on demand.
     image_count: int = 0
-    # The LLM's grade, exactly as `grade_answer` produced it -- never edited
-    # by hand. A TA's correction goes in `manual_grade`, so both stay
-    # visible, and a re-grade refreshes this one while the override survives
-    # (worker/tasks.py's `_rebuild_answers`).
+    # The automatic grade: the grading LLM's feedback with the level the
+    # decision model picked (`decision`; the LLM's own level when there was
+    # no successful decision) -- never edited by hand. A TA's correction goes
+    # in `manual_grade`, so both stay visible, and a re-grade refreshes this
+    # one while the override survives (worker/tasks.py's `_rebuild_answers`).
     grade: Grade | None = None
     # Compact audit info about the LLM call behind `grade` (grading.py's
     # `build_grading_info`). Display-only, keys vary by provider.
@@ -232,6 +234,11 @@ class AnsweredQuestion(BaseModel):
     # None). Per answer: one failing question doesn't stop the others
     # (worker/tasks.py's `_grade_answers`). Cleared when it grades again.
     error: str | None = None
+    # How `grade.level` was decided (grading/decision.py): the decision
+    # model's pick among the scale's levels, from the context, the answer and
+    # the LLM's feedback (not its level, kept here as `llm_level`), with a
+    # probability per level. Cleared and refreshed along with `grade`.
+    decision: GradeDecision | None = None
     manual_grade: Grade | None = None
     manual_graded_at: datetime | None = None
 

@@ -21,6 +21,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 
 if TYPE_CHECKING:
     from langchain_anthropic import ChatAnthropic
+    from langchain_core.decisions import BaseDecisionModel
     from langchain_ollama import ChatOllama
     from langchain_openai import ChatOpenAI
     from langchain_openrouter import ChatOpenRouter
@@ -236,3 +237,54 @@ def get_chat_model(
         return chat_openrouter_cls(model=model, temperature=temperature, api_key=api_key, **extra_kwargs)
 
     raise ValueError(f"Unknown provider {provider!r}. Use 'openai', 'anthropic', 'ollama', or 'openrouter'.")
+
+
+# -- Decision models (grading/decision.py) ----------------------------------
+#
+# A second, independent opinion on each grade from a "System One" decision
+# model (`langchain_core.decisions.BaseDecisionModel`): one per deployment,
+# configured by settings (`DECISION_PROVIDER`/`DECISION_MODEL`), not by the
+# `LlmModel` registry -- decision models aren't chat models. Same
+# "package + env var" availability rule as the chat providers above. The
+# OpenRouter one is this project's own adapter (no extra needed); Gemini's
+# comes from `langchain-google-genai` (`aitana[google]`).
+DECISION_PROVIDER_REQUIREMENTS: dict[str, tuple[str, str]] = {
+    "openrouter": ("httpx", "OPENROUTER_API_KEY"),
+    "google_genai": ("langchain_google_genai", "GOOGLE_API_KEY"),
+}
+_DECISION_PROVIDER_EXTRAS = {"google_genai": ("google", "langchain-google-genai")}
+
+
+def decision_provider_unavailable_reason(provider: str | None, model: str | None) -> str | None:
+    """`None` if the configured decision model can be used, else why not."""
+    if not provider:
+        return "DECISION_PROVIDER is not set"
+    requirement = DECISION_PROVIDER_REQUIREMENTS.get(provider)
+    if requirement is None:
+        return f"unknown decision provider {provider!r} (expected one of: {', '.join(DECISION_PROVIDER_REQUIREMENTS)})"
+    if not model:
+        return "DECISION_MODEL is not set"
+    module_name, env_var = requirement
+    if not _module_installed(module_name):
+        extra, _ = _DECISION_PROVIDER_EXTRAS.get(provider, (provider, ""))
+        return f"package not installed (pip install 'aitana[{extra}]')"
+    if not os.environ.get(env_var):
+        return f"{env_var} is not set"
+    return None
+
+
+def get_decision_model(provider: str, model: str, timeout: float = 60.0) -> "BaseDecisionModel":
+    """Build the decision model for `provider` (see
+    `DECISION_PROVIDER_REQUIREMENTS`). Credentials come from the environment,
+    as for chat models."""
+    if provider == "openrouter":
+        from .decision_openrouter import OpenRouterDecisionModel
+
+        return OpenRouterDecisionModel(model=model, timeout=timeout)
+    if provider == "google_genai":
+        try:
+            from langchain_google_genai import GoogleGenAIClassifier
+        except ImportError as exc:
+            raise _missing_extra_error("google", "langchain-google-genai") from exc
+        return GoogleGenAIClassifier(model=model, timeout=timeout)
+    raise ValueError(f"Unsupported decision provider: {provider!r}")

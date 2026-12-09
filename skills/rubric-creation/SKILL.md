@@ -176,7 +176,11 @@ A list of levels `{id, description, score}`:
 - `id` -- what the LLM answers with and what a grade stores (use
   `snake_case`).
 - `description` -- shown verbatim to the LLM; it picks a level by its
-  description, so make each one distinguishable.
+  description, so make each one distinguishable. The final level is then
+  decided by a separate decision model, which sees the question material,
+  the student's answer and the LLM's feedback (not the LLM's level), and
+  chooses among the levels **by these descriptions alone** -- vague or
+  overlapping descriptions directly make the final grade less reliable.
 - `score` -- a number, used for ordering and the submission's score. **Never
   sent to the LLM.** Any value (negative, fractional, nonlinear like
   0/1/2/5).

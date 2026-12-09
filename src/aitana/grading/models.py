@@ -1,5 +1,6 @@
 """Structured output schema returned by the LLM for a single graded answer."""
 
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Literal
 
@@ -138,6 +139,9 @@ class GradeTrace(BaseModel):
     # grading.py's `build_grading_info`. Also copied onto
     # `AnsweredQuestion.grading_info` by the worker for the UI.
     info: dict[str, Any] = Field(default_factory=dict)
+    # The decision step that set the answer's final level (`grade` here is
+    # the LLM's own output, its level being `decision.llm_level`).
+    decision: "GradeDecision | None" = None
 
 
 class GeneralFeedback(BaseModel):
@@ -149,6 +153,34 @@ class GeneralFeedback(BaseModel):
 
     feedback: str
     info: dict[str, Any] = Field(default_factory=dict)
+
+
+class GradeDecision(BaseModel):
+    """How an answer's level was decided (`AnsweredQuestion.decision`),
+    by `grading/decision.py`'s `decide_level`.
+
+    Grading is two steps: the grading LLM reads the answer and writes the
+    feedback (it also proposes a level: `llm_level`); then a "System One"
+    decision model reads the question material, the answer and that
+    feedback -- **not** the LLM's level -- and picks the final level among
+    the rubric's grading levels, with a probability for each. Its `choice`
+    is the answer's `grade.level`. If the decision failed (`error`), the
+    grade falls back to `llm_level` and the decision can be re-run alone
+    (`POST /submissions/{id}/decision`)."""
+
+    provider: str
+    model: str
+    # What the grading LLM proposed -- never shown to the decision model.
+    llm_level: str
+    # The decision model's level (the grade's level) and its distribution
+    # over every level id. Unset when the decision failed (`error`).
+    choice: str | None = None
+    probabilities: dict[str, float] = Field(default_factory=dict)
+    confidence: float | None = None
+    usage: dict[str, Any] | None = None
+    elapsed_seconds: float = 0.0
+    decided_at: datetime | None = None
+    error: str | None = None
 
 
 def grade_schema_for_scale(grading_scale: list[GradingLevel]) -> type[BaseModel]:

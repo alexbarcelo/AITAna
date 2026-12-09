@@ -1,7 +1,14 @@
 import { useState } from 'react'
-import { useClearManualGrade, useRegradeSubmissions, useSetManualGrade } from '../api/hooks'
+import {
+  useClearManualGrade,
+  useDecisionModel,
+  useReevaluateDecision,
+  useRegradeSubmissions,
+  useSetManualGrade,
+} from '../api/hooks'
 import { effectiveGrade, type AnsweredQuestion, type GradingScale } from '../api/types'
 import { prettifyLevel } from '../lib/gradeColor'
+import GradingDecisionPanel from './GradingDecisionPanel'
 import GradeBadge from './GradeBadge'
 import { findLevel, formatLevelScore, orderedLevels } from '../lib/gradingScale'
 
@@ -27,7 +34,11 @@ export default function AnswerGradeEditor({
   const [editing, setEditing] = useState(false)
   const clear = useClearManualGrade()
   const regrade = useRegradeSubmissions()
+  const reevaluate = useReevaluateDecision()
+  const { data: decisionModel } = useDecisionModel()
   const grade = effectiveGrade(answer)
+  // Only an LLM-graded, non-blank answer has a decision to re-run.
+  const canDecide = Boolean(answer.grade) && Boolean(answer.student_answer.trim() || answer.image_count)
 
   if (editing) {
     return <EditForm submissionId={submissionId} answer={answer} scale={scale} onDone={() => setEditing(false)} />
@@ -48,6 +59,7 @@ export default function AnswerGradeEditor({
           <p className="mt-1">{answer.grade.feedback}</p>
         </div>
       )}
+      {answer.decision && <GradingDecisionPanel decision={answer.decision} scale={scale} />}
       <div className="flex items-center gap-3 text-xs">
         <button
           type="button"
@@ -79,7 +91,28 @@ export default function AnswerGradeEditor({
         >
           {regrade.isPending ? 'Re-grading...' : 'Regrade question'}
         </button>
+        {canDecide && (
+          <button
+            type="button"
+            onClick={() => reevaluate.mutate({ submissionId, questionId: answer.question_id })}
+            disabled={disabled || reevaluate.isPending || decisionModel?.available === false}
+            title={
+              decisionModel?.available === false
+                ? `No usable decision model: ${decisionModel.unavailable_reason}`
+                : "Ask the decision model to pick this answer's level again, from the LLM's existing feedback (no new LLM grading)" +
+                  (answer.manual_grade ? '; your manual grade stays in place' : '')
+            }
+            className="text-slate-500 hover:underline disabled:opacity-50"
+          >
+            {reevaluate.isPending ? 'Re-evaluating...' : 'Re-evaluate grading decision'}
+          </button>
+        )}
         {clear.isError && <span className="text-red-600">Failed to revert.</span>}
+        {reevaluate.isError && (
+          <span className="text-red-600">
+            {(reevaluate.error as { message?: string })?.message ?? 'Re-evaluation failed.'}
+          </span>
+        )}
         {regrade.isError && <span className="text-red-600">Failed to trigger re-grading.</span>}
       </div>
     </div>

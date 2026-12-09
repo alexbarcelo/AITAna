@@ -799,3 +799,135 @@ def test_run_async_reuses_one_event_loop_across_tasks():
     assert loops[0] is loops[1]
     assert not loops[0].is_closed()
     tasks._close_runner()
+
+
+# ---- the decision step (grading/decision.py) ----
+
+
+async def test_grade_answers_level_comes_from_the_decision_model(db, monkeypatch):
+    from aitana.grading.decision import DecisionSetup
+
+    from .test_decision import FakeDecisionModel
+
+    submission = await _setup(
+        db,
+        [_q("q1"), _q("q2"), _q("q3")],
+        [
+            AnsweredQuestion(question_id="q1", student_answer="same"),
+            AnsweredQuestion(question_id="q2", student_answer="lower"),
+            AnsweredQuestion(question_id="q3", student_answer=""),
+        ],
+    )
+    monkeypatch.setattr(
+        "aitana.grading.grading.create_agent",
+        _fake_create_agent({"q1": Grade(level="solid", feedback="f1"), "q2": Grade(level="solid", feedback="f2")}),
+    )
+    fake = FakeDecisionModel(
+        by_answer={"same": {"solid": 0.9, "almost_there": 0.1}, "lower": {"solid": 0.2, "some_effort": 0.8}},
+        calls=[],
+    )
+    await _grade_answers(
+        db,
+        submission,
+        submission.rubric.questions,
+        object(),
+        DEFAULT_GRADING_SCALE,
+        "openai",
+        "gpt-4o-mini",
+        decision=DecisionSetup(provider="fake", model_name="fake/decide-1", model=fake),
+    )
+
+    fresh = await reload(db, Submission, submission.id)
+    q1, q2, q3 = fresh.answers
+    assert q1.grade == Grade(level="solid", feedback="f1")
+    assert q2.grade == Grade(level="some_effort", feedback="f2"), "the decision model's level, the LLM's feedback"
+    assert q2.decision.llm_level == "solid" and q2.decision.probabilities["some_effort"] == 0.8
+    assert q3.grade.level == "not_attempted" and q3.decision is None, "blank answers get no decision"
+    assert sorted(state["grader_feedback"] for state, _ in fake.calls) == ["f1", "f2"]
+
+    traces = {t.question_id: t for t in await _traces(db)}
+    assert traces["q2"].trace.grade.level == "solid", "the trace keeps the LLM's own grade"
+    assert traces["q2"].trace.decision.choice == "some_effort"
+    assert traces["q3"].trace.decision is None
+
+
+async def test_grade_answers_failed_decision_keeps_the_llm_level(db, monkeypatch):
+    from aitana.grading.decision import DecisionSetup
+
+    submission = await _setup(db, [_q("q1")], [AnsweredQuestion(question_id="q1", student_answer="a")])
+    monkeypatch.setattr(
+        "aitana.grading.grading.create_agent", _fake_create_agent({"q1": Grade(level="solid", feedback="f")})
+    )
+    await _grade_answers(
+        db,
+        submission,
+        submission.rubric.questions,
+        object(),
+        DEFAULT_GRADING_SCALE,
+        "openai",
+        "gpt-4o-mini",
+        decision=DecisionSetup.from_config(None, None),
+    )
+
+    [answer] = (await reload(db, Submission, submission.id)).answers
+    assert answer.grade.level == "solid" and answer.error is None
+    assert answer.decision.error.startswith("Decision model unavailable")
+
+
+async def test_grade_answers_failed_grading_makes_no_decision(db, monkeypatch):
+    from aitana.grading.decision import DecisionSetup
+
+    from .test_decision import FakeDecisionModel
+
+    fake = FakeDecisionModel(probabilities={"solid": 1.0}, calls=[])
+    submission = await _setup(db, [_q("q1")], [AnsweredQuestion(question_id="q1", student_answer="a")])
+    monkeypatch.setattr("aitana.grading.grading.create_agent", _fake_create_agent({"q1": RuntimeError("down")}))
+    await _grade_answers(
+        db,
+        submission,
+        submission.rubric.questions,
+        object(),
+        DEFAULT_GRADING_SCALE,
+        "openai",
+        "gpt-4o-mini",
+        decision=DecisionSetup(provider="fake", model_name="m", model=fake),
+    )
+
+    [answer] = (await reload(db, Submission, submission.id)).answers
+    assert answer.grade is None and answer.error == "down" and answer.decision is None
+    assert fake.calls == []
+
+
+def test_rebuild_answers_keeps_other_decisions_on_single_question_regrade():
+    from aitana.grading.models import GradeDecision
+
+    decision = GradeDecision(provider="fake", model="m", llm_level="solid", choice="solid")
+    previous = [
+        AnsweredQuestion(question_id=q, student_answer="a", grade=Grade(level="solid", feedback="f"), decision=decision)
+        for q in ("q1", "q2")
+    ]
+    extracted = ExtractionResult(answers={"q1": "a", "q2": "a"})
+    rebuilt = tasks._rebuild_answers([_q("q1"), _q("q2")], extracted, previous, keep_grades_except="q2")
+    assert rebuilt[0].decision == decision
+    assert rebuilt[1].decision is None
+    assert tasks._rebuild_answers([_q("q1")], extracted, previous)[0].decision is None
+
+
+async def test_grade_submission_always_runs_the_decision_step(db, monkeypatch):
+    from aitana.grading.decision import DecisionSetup
+
+    seen = []
+
+    async def _fake_grade_answers(*args, decision=None, **kwargs):
+        seen.append(decision)
+
+    monkeypatch.setattr(tasks, "_grade_answers", _fake_grade_answers)
+    monkeypatch.setattr(tasks, "extract_submission_file", lambda submission: ExtractionResult(answers={"q1": "a"}))
+    monkeypatch.setattr(tasks, "get_chat_model", lambda *a, **k: object())
+    await add(db, LlmModel(provider="openai", model="gpt-4o-mini", is_default=True))
+    submission = await _setup(db, [_q("q1")], [])
+
+    await tasks._grade_submission(db, submission.id)
+
+    [decision] = seen
+    assert isinstance(decision, DecisionSetup)

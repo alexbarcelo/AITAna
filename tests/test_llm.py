@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from aitana.grading.llm import get_chat_model
+from aitana.grading.llm import decision_provider_unavailable_reason, get_chat_model, get_decision_model
 
 
 def test_unknown_provider_raises_value_error():
@@ -113,3 +113,50 @@ def test_missing_provider_package_raises_actionable_runtime_error(monkeypatch, p
 
     with pytest.raises(RuntimeError, match=rf"pip install 'aitana\[{extra}\]'"):
         get_chat_model(provider, "some-model")
+
+
+# ---- decision models (get_decision_model / decision_provider_unavailable_reason) ----
+
+
+def test_decision_model_openrouter(monkeypatch):
+    from aitana.grading.decision_openrouter import OpenRouterDecisionModel
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake")
+    model = get_decision_model("openrouter", "microsoft/decision-1", timeout=12)
+    assert isinstance(model, OpenRouterDecisionModel)
+    assert model.model == "microsoft/decision-1"
+    assert model.api_key.get_secret_value() == "fake"
+    assert model.timeout == 12
+
+
+def test_decision_model_google_genai(monkeypatch):
+    from langchain_google_genai import GoogleGenAIClassifier
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake")
+    model = get_decision_model("google_genai", "gemini-decision-1", timeout=12)
+    assert isinstance(model, GoogleGenAIClassifier)
+    assert model.model == "gemini-decision-1"
+
+
+def test_decision_model_google_missing_package(monkeypatch):
+    monkeypatch.setitem(sys.modules, "langchain_google_genai", None)
+    with pytest.raises(RuntimeError, match=r"aitana\[google\]"):
+        get_decision_model("google_genai", "gemini-decision-1")
+
+
+def test_decision_model_unknown_provider():
+    with pytest.raises(ValueError):
+        get_decision_model("typesafe", "jev")
+
+
+def test_decision_provider_unavailable_reason(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert "DECISION_PROVIDER" in decision_provider_unavailable_reason(None, None)
+    assert "unknown decision provider" in decision_provider_unavailable_reason("typesafe", "jev")
+    assert "DECISION_MODEL" in decision_provider_unavailable_reason("openrouter", None)
+    assert "OPENROUTER_API_KEY" in decision_provider_unavailable_reason("openrouter", "m")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake")
+    assert decision_provider_unavailable_reason("openrouter", "m") is None
+    monkeypatch.setitem(sys.modules, "langchain_google_genai", None)
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake")
+    assert "aitana[google]" in decision_provider_unavailable_reason("google_genai", "m")

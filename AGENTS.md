@@ -708,6 +708,85 @@ carried on `GradeTrace.info`, copied onto the answer by `_grade_answers`.
 - Kept for untouched answers on a single-question regrade, alongside
   `grade` (`_rebuild_answers`).
 
+## The grading decision (`grading/decision.py`)
+
+Grading one answer is **two steps, always** (no per-rubric switch):
+
+1. the grading LLM (`grade_answer`) reads the answer and writes the
+   feedback; it also proposes a level, kept only for the record
+   (`GradeDecision.llm_level`);
+2. a "System One" **decision model** -- one that answers typed questions
+   with a probability per option instead of generating text -- reads the
+   question material, the answer and that feedback, **never the LLM's
+   level and never images**, and picks one of the rubric's levels.
+
+Its pick *is* the answer's level (`final_grade`: the decision's level with
+the LLM's feedback). That is the consensus: the decision model judging the
+case the LLM made in its feedback, not a yes/no check of the LLM's level.
+`AnsweredQuestion.grade` holds that final grade, `AnsweredQuestion.decision`
+(`GradeDecision`, JSONB, no migration) how it was reached: `choice`,
+`probabilities` over every level, `confidence`, `llm_level`, `usage`,
+`decided_at`, or `error`.
+
+- **LangChain interface**: `langchain_core.decisions` (`BaseDecisionModel`,
+  `Choice`, `ClassifierResponse`; added in `langchain` 1.5 / `langchain-core`
+  1.8, which is why the floor is `langchain>=1.5`). `decide_level` asks one
+  `Choice` whose options are the scale's level ids (worst to best, the
+  descriptions as criteria -- scores never reach a model); the `state` is
+  the same question fields `build_system_prompt` uses, the answer and
+  `grader_feedback`. The level descriptions are therefore all the decision
+  model has to tell levels apart (the rubric-creation skill says so).
+- **Providers** (`llm.get_decision_model`, `DECISION_PROVIDER_REQUIREMENTS`):
+  - `openrouter`: **our own adapter** (`grading/decision_openrouter.py`,
+    plain httpx), because `langchain-openrouter` (checked up to 0.3.0) only
+    has `ChatOpenRouter`. It calls OpenRouter's Decisions API, `POST
+    /api/alpha/decisions` -- an **alpha** API, so expect breakage. Text in
+    an array `state` is plain strings, images are `image_url` parts with
+    `data:` URLs (supported by the adapter, unused by grading), and a
+    refused question comes back as `{"type": "refusal"}` (raised as
+    `ModelRefusalError`, fail closed). OpenRouter's `usage.cost` is kept on
+    `OpenRouterClassifierResponse.cost`, since `UsageMetadata` has no field
+    for it. `Box` isn't supported.
+  - `google_genai`: LangChain's own `GoogleGenAIClassifier` (beta), from the
+    `google` extra (`langchain-google-genai`). **Not installed in the
+    Docker image**, same as `anthropic`: add `--extra google` to both `uv
+    sync` lines to use it there.
+  - TypeSafe (Jev) deliberately not supported (product decision).
+- **Configuration is settings, not the `LlmModel` registry**:
+  `DECISION_PROVIDER`, `DECISION_MODEL` (no default), `DECISION_TIMEOUT`.
+  One decision model per deployment; `GET /llm/decision-model` reports it
+  (`decision_model_status`). `DecisionSetup.from_config` builds it once per
+  grading run or request; `grading/decision.py` itself reads no settings.
+- **Never fatal, never silent**: `decide_level` catches everything into
+  `GradeDecision.error`, and an unusable configuration records its reason
+  on every decision. The grade then keeps the LLM's level, and the UI marks
+  the answer (`decisionFailed()` in `api/types.ts`: a `?` in the grading
+  grid, a "Failed" state in the panel). Uploads are **not** refused for a
+  missing decision model -- grading stays usable, the marks show what's
+  undecided. `tests/conftest.py` blanks `DECISION_PROVIDER` so a real `.env`
+  never makes the suite call a live decision model.
+- **Where it runs**: `_grade_answers` runs the decision right after each
+  question's `grade_answer`, in the same `GRADING_CONCURRENCY` slot (it
+  needs the feedback, so it can't run alongside). Blank answers (the
+  short-circuit) and failed LLM gradings get no decision. The trace keeps
+  the LLM's own `grade` plus `GradeTrace.decision`. `_rebuild_answers`
+  clears `decision` with `grade` and keeps it for untouched questions of a
+  single-question regrade. `POST /rubrics/{id}/test-answer` does both steps
+  too (`TestAnswerResult`: the final grade plus `decision`).
+- **Re-evaluate** (`POST /submissions/{id}/answers/{question_id}/decision`,
+  "Re-evaluate grading decision" in `AnswerGradeEditor`): re-runs only step
+  2 from the stored feedback (the LLM's level comes from the previous
+  `decision.llm_level`) -- no LLM call. Synchronous. `409` while in
+  progress, `422` without an LLM grade, for a blank answer or without a
+  usable decision model, `502` if the call fails -- and then **nothing
+  changes**, so a good decision is never replaced by a failure. A manual
+  grade stays on top. A newer `decided_at` marks the general feedback stale
+  (`GeneralFeedbackEditor.tsx`), like a manual edit.
+- **UI**: `components/GradingDecisionPanel.tsx` (per-level probability bars
+  in `GradeBadge`'s colors, the LLM's proposal marked) inside
+  `AnswerGradeEditor`, so it's on the submission page and in the grid's
+  cell modal, and in the rubric page's "Test this question" panel.
+
 ## Manual grade overrides
 
 A TA can correct any answer's level/feedback from the submission page or
@@ -718,7 +797,8 @@ refetches `['submissions']`) is reflected without closing it.
 
 - **Stored next to, not instead of, the LLM's grade**:
   `AnsweredQuestion.manual_grade: Grade | None` + `manual_graded_at`
-  (`db/models.py`). `grade` is only ever written by the worker.
+  (`db/models.py`). `grade` is only ever written by grading: the worker,
+  and re-evaluating the grading decision (see "The grading decision").
   What the student sees is `effective_grade` (`manual_grade or grade`) -- a
   plain Python `@property`, not a `computed_field`, so it's never persisted;
   the frontend has its own `effectiveGrade()` (`api/types.ts`) for the same
@@ -1063,7 +1143,9 @@ means "go deal with the submissions/batches first," not "retry."
 ### Interactively testing a rubric (`POST /rubrics/{id}/test-answer`)
 
 A "try it before you upload a real exam" endpoint: `{question_id, answer}`
-in, a `Grade` (level + feedback) out, synchronously. No submission is
+in, a `Grade` (level + feedback) out, synchronously -- both grading steps,
+so the level is the decision model's (`TestAnswerResult` also carries the
+`decision`, see "The grading decision"). No submission is
 created, nothing touches MinIO or Celery, and nothing is persisted at all --
 it just runs `grade_answer(chat_model, question, answer, rubric.grading_scale)`
 against one of the rubric's existing `questions` and returns the result
@@ -1375,7 +1457,8 @@ pending -> extracting (raw file -> {answer_key: text}, via whichever
 **Questions are graded concurrently and independently.** `_grade_answers`
 runs one `grade_answer` per question as asyncio tasks, at most
 `GRADING_CONCURRENCY` (setting, default 4) LLM calls at once per submission
--- so a worker has up to that x Celery `--concurrency` calls in flight; use
+(each followed by its grading decision in the same slot, see "The grading
+decision") -- so a worker has up to that x Celery `--concurrency` calls in flight; use
 1 for a local Ollama or a tightly rate-limited key. Only the LLM calls run
 concurrently: results are written and committed one at a time from the
 `as_completed` loop, since an `AsyncSession` isn't safe for concurrent use.

@@ -336,6 +336,19 @@ override its text, or **regenerate** it from the current grades (e.g.
 after overriding some of them) without re-grading anything else. Without
 `general_feedback_instructions`, no general feedback is written.
 
+**The level is decided in a second step.** Once the LLM has written its
+feedback, a "System One" decision model (configured with
+`DECISION_PROVIDER`/`DECISION_MODEL`, see `.env.example`: an OpenRouter
+decision model or Gemini's) reads the question material, the student's
+answer and that feedback -- but not the LLM's proposed level, and no
+images -- and picks one of the rubric's levels, with a probability for each.
+That pick is the answer's level; the LLM's proposal is kept for reference.
+Each answer shows the decision (per-level probabilities) and a
+**Re-evaluate grading decision** button that re-runs only this step. If the
+decision model is missing or fails, the LLM's own level is used and the
+answer is marked (`?` in the grading overview) until a re-evaluation
+succeeds.
+
 Blank answers get the rubric's score-0 level without an LLM call --
 `not_attempted` for the default scale. A submission's **raw score** is the
 sum over the questions of `weight x level score` (the level scores are the

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDeleteRubric, useRubric, useRubricSubmissionCounts, useTestRubricAnswer } from '../api/hooks'
 import type { GradingScale } from '../api/types'
+import GradingDecisionPanel from '../components/GradingDecisionPanel'
 import GradeBadge from '../components/GradeBadge'
 import RubricForm from '../components/RubricForm'
 import { formatDate } from '../lib/date'
@@ -68,6 +69,11 @@ function QuestionTestPanel({
                 <GradeBadge level={testAnswer.data.level} scale={gradingScale} />
               </div>
               <p className="text-sm text-slate-600">{testAnswer.data.feedback}</p>
+              {testAnswer.data.decision && (
+                <div className="mt-2">
+                  <GradingDecisionPanel decision={testAnswer.data.decision} scale={gradingScale} />
+                </div>
+              )}
             </div>
           )}
         </div>

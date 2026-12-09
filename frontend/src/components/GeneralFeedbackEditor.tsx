@@ -26,9 +26,12 @@ export default function GeneralFeedbackEditor({ submission, disabled }: { submis
 
   const llm = submission.general_feedback
   const writtenAt = typeof llm?.info?.graded_at === 'string' ? new Date(llm.info.graded_at).getTime() : null
+  // A manual grade or a re-evaluated grading decision made after the
+  // general feedback was written may have changed a level it digests.
+  const time = (iso?: string | null) => (iso ? new Date(iso).getTime() : 0)
   const lastGradeEdit = Math.max(
     0,
-    ...submission.answers.map((a) => (a.manual_graded_at ? new Date(a.manual_graded_at).getTime() : 0)),
+    ...submission.answers.map((a) => Math.max(time(a.manual_graded_at), time(a.decision?.decided_at))),
   )
   const stale = llm != null && writtenAt != null && lastGradeEdit > writtenAt
   const canRegenerate = hasInstructions && submission.status === 'graded'

@@ -10,6 +10,7 @@ import type {
   BatchType,
   BatchUploadResult,
   Course,
+  DecisionModelStatus,
   Edition,
   Grade,
   GradingScale,
@@ -24,6 +25,7 @@ import type {
   SubmissionDocument,
   SubmissionFormat,
   SubmissionStatus,
+  TestAnswerResult,
 } from './types'
 
 async function unwrap<T>(promise: Promise<{ data?: T; error?: unknown }>): Promise<T> {
@@ -326,7 +328,7 @@ export function useTestRubricAnswer() {
           params: { path: { rubric_id: rubricId }, query: { model_id: modelId } },
           body: { question_id: questionId, answer },
         }),
-      ) as Promise<Grade>,
+      ) as Promise<TestAnswerResult>,
     // No cache to invalidate -- this doesn't persist anything (see the
     // endpoint's own docstring), it's a "try it" call.
   })
@@ -450,6 +452,24 @@ export function useSetManualGrade() {
         client.PUT('/submissions/{submission_id}/answers/{question_id}/grade', {
           params: { path: { submission_id: submissionId, question_id: questionId } },
           body: grade,
+        }),
+      ) as unknown as Promise<Submission>,
+    onSuccess: (submission) => {
+      queryClient.setQueryData(['submissions', submission.id], submission)
+      queryClient.invalidateQueries({ queryKey: ['submissions'] })
+    },
+  })
+}
+
+/** Re-run only the decision step of one answer (no LLM call): the decision
+ * model picks its level again from the LLM's existing feedback. */
+export function useReevaluateDecision() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ submissionId, questionId }: { submissionId: number; questionId: string }) =>
+      unwrap(
+        client.POST('/submissions/{submission_id}/answers/{question_id}/decision', {
+          params: { path: { submission_id: submissionId, question_id: questionId } },
         }),
       ) as unknown as Promise<Submission>,
     onSuccess: (submission) => {
@@ -766,6 +786,13 @@ export function useLlmProviders() {
   return useQuery({
     queryKey: ['llm', 'providers'],
     queryFn: () => unwrap(client.GET('/llm/providers')) as Promise<LlmProvider[]>,
+  })
+}
+
+export function useDecisionModel() {
+  return useQuery({
+    queryKey: ['llm', 'decision-model'],
+    queryFn: () => unwrap(client.GET('/llm/decision-model')) as Promise<DecisionModelStatus>,
   })
 }
 
