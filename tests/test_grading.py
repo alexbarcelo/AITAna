@@ -181,9 +181,44 @@ def test_build_system_prompt_renders_grading_scale_as_grading_section():
 def test_grade_schema_for_scale_accepts_only_configured_levels():
     schema = grade_schema_for_scale(PASS_FAIL)
 
-    assert schema(level="pass", feedback="ok").level == "pass"
+    assert schema(level="pass", teacher_feedback="t", feedback="ok").level == "pass"
     with pytest.raises(ValidationError):
-        schema(level="almost_there", feedback="not a level in this scale")
+        schema(level="almost_there", teacher_feedback="t", feedback="not a level in this scale")
+
+
+def test_grade_schema_asks_for_student_feedback_only_when_enabled():
+    with_student = grade_schema_for_scale(PASS_FAIL)
+    without = grade_schema_for_scale(PASS_FAIL, student_feedback=False)
+    assert set(with_student.model_fields) == {"level", "teacher_feedback", "feedback"}
+    assert set(without.model_fields) == {"level", "teacher_feedback"}
+
+
+def test_build_system_prompt_student_feedback_section_is_optional():
+    question = _question()
+    assert "addressed directly to the\nstudent" in build_system_prompt(question, PASS_FAIL)
+    off = build_system_prompt(question, PASS_FAIL, student_feedback=False)
+    assert "addressed directly to the\nstudent" not in off
+    assert "teacher feedback" in off
+
+
+async def test_blank_answer_without_student_feedback_has_only_teacher_feedback():
+    grade = await grade_answer(
+        _FakeChatModel(Grade(level="pass")), _question(), "  ", PASS_FAIL, student_feedback=False
+    )
+    assert grade.feedback is None
+    assert grade.teacher_feedback
+
+
+async def test_grade_answer_drops_student_feedback_when_disabled(monkeypatch):
+    class _Raw:
+        level = "pass"
+        teacher_feedback = "Misses the key point."
+
+    monkeypatch.setattr(grading, "create_agent", _fake_create_agent(_Raw()))
+    grade = await grade_answer(
+        _FakeChatModel(Grade(level="pass")), _question(), "an answer", PASS_FAIL, student_feedback=False
+    )
+    assert grade == Grade(level="pass", feedback=None, teacher_feedback="Misses the key point.")
 
 
 def test_build_system_prompt_omits_python_tool_section_by_default():

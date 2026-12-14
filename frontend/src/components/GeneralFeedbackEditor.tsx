@@ -37,7 +37,8 @@ export default function GeneralFeedbackEditor({ submission, disabled }: { submis
   const clear = useClearManualGeneralFeedback()
   const regenerate = useRegenerateGeneralFeedback()
 
-  const hasInstructions = !!submission.rubric.general_feedback_instructions?.trim()
+  const hasInstructions =
+    submission.rubric.general_feedback && !!submission.rubric.general_feedback_instructions?.trim()
   const text = effectiveGeneralFeedback(submission)
   // Nothing to show or do: the rubric asks for no general feedback and no one wrote one.
   if (!hasInstructions && !text) return null

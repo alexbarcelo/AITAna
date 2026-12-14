@@ -68,14 +68,20 @@ export default function AnswerGradeEditor({
           <AlertDescription>LLM grading failed: {answer.error} -- regrade this question to retry.</AlertDescription>
         </Alert>
       )}
-      {grade && <p className="text-sm whitespace-pre-wrap">{grade.feedback}</p>}
+      {grade?.feedback && <p className="text-sm whitespace-pre-wrap">{grade.feedback}</p>}
+      {answer.grade?.teacher_feedback && (
+        <div className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+          <p className="font-medium">Teacher feedback (internal, never shown to students)</p>
+          <p className="whitespace-pre-wrap">{answer.grade.teacher_feedback}</p>
+        </div>
+      )}
       {answer.manual_grade && answer.grade && (
         <div className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <span className="font-medium">LLM suggested:</span>
             <GradeBadge level={answer.grade.level} scale={scale} />
           </div>
-          <p className="whitespace-pre-wrap">{answer.grade.feedback}</p>
+          {answer.grade.feedback && <p className="whitespace-pre-wrap">{answer.grade.feedback}</p>}
         </div>
       )}
       {answer.decision && <GradingDecisionPanel decision={answer.decision} scale={scale} />}
@@ -132,7 +138,7 @@ export default function AnswerGradeEditor({
             title={
               noDecisionModel
                 ? 'No usable decision model -- add one in Settings > Models'
-                : "Ask the decision model to pick this answer's level again, from the LLM's existing feedback (no new LLM grading)" +
+                : "Ask the decision model to pick this answer's level again, from the LLM's existing teacher feedback (no new LLM grading)" +
                   (answer.manual_grade ? '; your manual grade stays in place' : '')
             }
           >

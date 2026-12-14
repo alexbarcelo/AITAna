@@ -346,6 +346,8 @@ const manualSchema = z.object({
   format: z.enum(FORMAT_OPTIONS as [SubmissionFormat, ...SubmissionFormat[]]),
   context: z.string(),
   generalFeedbackInstructions: z.string(),
+  questionFeedback: z.boolean(),
+  generalFeedback: z.boolean(),
   gradingScale: z.array(z.object({ id: required, description: required, score: required })).min(1),
   questions: z
     .array(
@@ -572,13 +574,18 @@ function ManualRubricForm({
       format: rubric?.format ?? 'pdf_form',
       context: rubric?.context ?? '',
       generalFeedbackInstructions: rubric?.general_feedback_instructions ?? '',
+      questionFeedback: rubric?.question_feedback ?? true,
+      generalFeedback: rubric?.general_feedback ?? true,
       gradingScale: scaleToRows(rubric?.grading_scale ?? GRADING_SCALE_PRESETS[0].scale),
       questions: rubric ? rubric.questions.map(questionToDraft) : [emptyQuestion()],
     },
   })
   const { control } = form
   const questionFields = useFieldArray({ control, name: 'questions' })
-  const [format, questions, gradingScaleRows] = useWatch({ control, name: ['format', 'questions', 'gradingScale'] })
+  const [format, questions, gradingScaleRows, generalFeedbackOn] = useWatch({
+    control,
+    name: ['format', 'questions', 'gradingScale', 'generalFeedback'],
+  })
 
   const scaleProblem = gradingScaleProblem(rowsToScale(gradingScaleRows))
   const weightProblem = weightsProblem(questions)
@@ -593,6 +600,8 @@ function ManualRubricForm({
       grading_scale: rowsToScale(v.gradingScale),
       context: v.context.trim() || null,
       general_feedback_instructions: v.generalFeedbackInstructions.trim() || null,
+      question_feedback: v.questionFeedback,
+      general_feedback: v.generalFeedback,
       questions: v.questions.map((q) => toQuestion(q, v.format)),
     }
     const options = {
@@ -661,13 +670,39 @@ function ManualRubricForm({
           >
             {({ field, id }) => <Textarea id={id} rows={3} {...field} />}
           </FormField>
+          <Controller
+            control={control}
+            name="questionFeedback"
+            render={({ field }) => (
+              <CheckOption
+                id="question-feedback"
+                checked={field.value}
+                onChange={field.onChange}
+                label="Give students feedback on each question"
+                hint="Turn off for an exam: the grading LLM then writes only its internal teacher feedback, which never reaches students."
+              />
+            )}
+          />
+          <Controller
+            control={control}
+            name="generalFeedback"
+            render={({ field }) => (
+              <CheckOption
+                id="general-feedback"
+                checked={field.value}
+                onChange={field.onChange}
+                label="Give students a general feedback"
+                hint="One submission-wide text, written when the instructions below are set."
+              />
+            )}
+          />
           <FormField
             control={control}
             name="generalFeedbackInstructions"
             label="General feedback instructions"
             hint="How to digest every question's grade and feedback into one short general feedback (e.g. “Two sentences: the strongest point, then the most important thing to review”). Leave empty for none."
           >
-            {({ field, id }) => <Textarea id={id} rows={3} {...field} />}
+            {({ field, id }) => <Textarea id={id} rows={3} disabled={!generalFeedbackOn} {...field} />}
           </FormField>
         </CardContent>
       </Card>

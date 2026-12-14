@@ -90,6 +90,8 @@ def _apply(rubric: Rubric, payload: RubricIn, slug: str, course: Course, edition
     rubric.grading_scale = payload.grading_scale
     rubric.context = payload.context
     rubric.general_feedback_instructions = (payload.general_feedback_instructions or "").strip() or None
+    rubric.question_feedback = payload.question_feedback
+    rubric.general_feedback = payload.general_feedback
     rubric.questions = payload.questions
 
 
@@ -239,7 +241,15 @@ async def _parse_rubric_yaml(
     if general_feedback_instructions is not None and not isinstance(general_feedback_instructions, str):
         raise HTTPException(status_code=422, detail="The YAML `general_feedback_instructions:` key must be a string")
 
+    flags: dict[str, bool] = {}
+    for key in ("question_feedback", "general_feedback"):
+        if raw.get(key) is not None:
+            if not isinstance(raw[key], bool):
+                raise HTTPException(status_code=422, detail=f"The YAML `{key}:` key must be true or false")
+            flags[key] = raw[key]
+
     body: dict[str, Any] = {
+        **flags,
         "title": raw.get("title") or resolved_slug.replace("_", " ").title(),
         "course_id": course_id,
         "edition_id": edition_id,
@@ -332,7 +342,7 @@ class TestAnswerRequest(BaseModel):
 
 class TestAnswerResult(Grade):
     """The final `Grade` (the decision model's level with the LLM's
-    feedback), plus how that level was decided. `decision` is `None` for a
+    feedback texts), plus how that level was decided. `decision` is `None` for a
     blank answer (no model involved)."""
 
     decision: GradeDecision | None = None
@@ -364,14 +374,19 @@ async def test_rubric_answer(
         # A single quick "try it" call, awaited right here (grade_answer is
         # async) instead of going through the Celery pipeline.
         llm_grade = await grade_answer(
-            chat_model, question, payload.answer, rubric.grading_scale, rubric_context=rubric.context
+            chat_model,
+            question,
+            payload.answer,
+            rubric.grading_scale,
+            rubric_context=rubric.context,
+            student_feedback=rubric.question_feedback,
         )
     except Exception as exc:  # noqa: BLE001 -- surface any LLM/config failure as a clean error, not a raw 500
         raise HTTPException(status_code=502, detail=f"Grading failed: {exc}") from exc
     if not payload.answer.strip():
         return TestAnswerResult(**llm_grade.model_dump())
     # Same two steps as real grading: the decision model picks the level
-    # from the LLM's feedback (never fails the request, see decide_level).
+    # from the LLM's teacher feedback (never fails the request, see decide_level).
     setup = await load_decision_setup(session, decision_model_id)
     decision = await setup.decide(
         question, payload.answer, llm_grade, rubric.grading_scale, rubric_context=rubric.context

@@ -381,7 +381,10 @@ async def test_grade_submission_writes_general_feedback_from_effective_grades(db
     monkeypatch.setattr(
         "aitana.grading.grading.create_agent",
         _fake_create_agent(
-            {"answer1": Grade(level="solid", feedback="f1"), "answer2": Grade(level="some_effort", feedback="f2")}
+            {
+                "answer1": Grade(level="solid", feedback="student1", teacher_feedback="f1"),
+                "answer2": Grade(level="some_effort", feedback="student2", teacher_feedback="f2"),
+            }
         ),
     )
     seen: list = []
@@ -398,9 +401,42 @@ async def test_grade_submission_writes_general_feedback_from_effective_grades(db
     [[system, human]] = seen
     assert "Summarize in one sentence." in system.content
     assert "Docker lab." in system.content
+    assert "Do not quote or closely paraphrase" in system.content
     assert "- solid:" in system.content  # the grading scale
     assert "## ANSWER1\nGrade: solid\nFeedback: f1" in human.content
     assert "## ANSWER2\nGrade: solid\nFeedback: TA says fine" in human.content
+    assert "student1" not in human.content and "student2" not in human.content
+
+
+async def test_grade_submission_without_student_feedback_keeps_teacher_feedback_only(db, monkeypatch):
+    submission = await _setup_pending(
+        db,
+        monkeypatch,
+        ExtractionResult(answers={"answer1": "x", "answer2": "y"}),
+        question_feedback=False,
+        general_feedback_instructions="Summarize.",
+        general_feedback=False,
+    )
+    monkeypatch.setattr(
+        "aitana.grading.grading.create_agent",
+        _fake_create_agent(
+            {
+                "answer1": Grade(level="solid", feedback="student", teacher_feedback="t1"),
+                "answer2": Grade(level="some_effort", feedback="student", teacher_feedback="t2"),
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        "aitana.grading.general_feedback.create_agent", lambda **kw: pytest.fail("general feedback is off")
+    )
+    db.expunge_all()
+
+    await tasks._grade_submission(db, submission.id)
+
+    fresh = await reload(db, Submission, submission.id)
+    assert fresh.status == SubmissionStatus.GRADED
+    assert [(a.grade.feedback, a.grade.teacher_feedback) for a in fresh.answers] == [(None, "t1"), (None, "t2")]
+    assert fresh.general_feedback is None
 
 
 async def test_regenerate_general_feedback_uses_current_grades_only(db, monkeypatch):

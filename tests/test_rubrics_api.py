@@ -1040,3 +1040,44 @@ async def test_create_rubric_rejects_output_and_image_toggles_for_pdf(client):
     )
     assert resp.status_code == 201, resp.text
     assert resp.json()["questions"][0]["include_outputs"] is True
+
+
+async def test_rubric_feedback_flags_default_true_and_roundtrip(client):
+    course_id = await _make_course(client)
+    resp = await client.post(
+        "/rubrics", json={"title": "Lab", "course_id": course_id, "questions": [_question_payload()]}
+    )
+    assert resp.status_code == 201
+    assert resp.json()["question_feedback"] is True and resp.json()["general_feedback"] is True
+
+    resp = await client.post(
+        "/rubrics",
+        json={
+            "title": "Exam",
+            "course_id": course_id,
+            "question_feedback": False,
+            "general_feedback": False,
+            "questions": [_question_payload()],
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["question_feedback"] is False and resp.json()["general_feedback"] is False
+
+
+async def test_upload_rubric_yaml_feedback_flags(client):
+    course_id = await _make_course(client)
+    resp = await client.post(
+        "/rubrics/upload",
+        data={"course_id": course_id},
+        files={"yaml_file": ("exam_questions.yaml", YAML_RUBRIC + b"question_feedback: false\n", "application/x-yaml")},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["question_feedback"] is False and resp.json()["general_feedback"] is True
+
+    resp = await client.post(
+        "/rubrics/upload",
+        data={"course_id": course_id},
+        files={"yaml_file": ("bad_questions.yaml", YAML_RUBRIC + b"general_feedback: nope\n", "application/x-yaml")},
+    )
+    assert resp.status_code == 422
+    assert "general_feedback" in resp.text

@@ -205,7 +205,7 @@ async def test_reevaluate_decision_reruns_only_the_decision(client, monkeypatch)
     resp = await client.post(f"/submissions/{submission.id}/answers/q1/decision")
     assert resp.status_code == 200
     [answer] = resp.json()["answers"]
-    assert answer["grade"] == {"level": "solid", "feedback": "Good, but no example."}
+    assert answer["grade"] == {"level": "solid", "feedback": "Good, but no example.", "teacher_feedback": None}
     assert answer["decision"]["choice"] == "solid"
     assert answer["decision"]["llm_level"] == "solid", "the LLM's level comes from the previous decision"
     [(state, _)] = fake.calls

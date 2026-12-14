@@ -61,6 +61,8 @@ class RubricSummaryOut(_FromORM):
     grading_scale: list[GradingLevel]
     context: str | None = None
     general_feedback_instructions: str | None = None
+    question_feedback: bool = True
+    general_feedback: bool = True
     questions: list[Question]
     created_at: datetime
     updated_at: datetime
@@ -87,6 +89,9 @@ class RubricIn(BaseModel):
     # Optional: how to digest every question's grade and feedback into one
     # general feedback (grading/general_feedback.py). Unset = no general feedback.
     general_feedback_instructions: str | None = None
+    # Whether students get per-question / general feedback text (see `Rubric`).
+    question_feedback: bool = True
+    general_feedback: bool = True
     questions: list[Question]
 
     @model_validator(mode="after")

@@ -438,8 +438,10 @@ and feedback. **Named "general feedback", never "overview"**: "grading
 overview" is already the students x questions grid (`GradingGrid.tsx`,
 `?overview=1`), and the UI/export label is "General feedback" too.
 
-Optional, per rubric: `Rubric.general_feedback_instructions` (unset/blank =
-off -- stored as `NULL` when blank). When set, `_grade_submission` makes one
+Optional, per rubric: written only when the flag `Rubric.general_feedback`
+(default true) is on **and** `Rubric.general_feedback_instructions` is set
+(unset/blank = off -- stored as `NULL` when blank; see `has_general_feedback`).
+When both hold, `_grade_submission` makes one
 extra LLM call after `_grade_answers` (`_write_general_feedback`) and stores
 the result on `Submission.general_feedback` (`GeneralFeedback`: `feedback` +
 an `info` dict in the same shape as `AnsweredQuestion.grading_info`, so
@@ -447,7 +449,11 @@ an `info` dict in the same shape as `AnsweredQuestion.grading_info`, so
 
 - **Input**: system prompt = rubric `context` + grading scale (ids and
   descriptions, never scores) + the instructions; human message = per
-  question (rubric order) its `title`, level and feedback. It digests the
+  question (rubric order) its `title`, level and the LLM's **`teacher_feedback`**
+  (never the student-facing `feedback`, so it works with `question_feedback`
+  off; a TA override stands as is, with its own text, and a legacy grade falls back to its `feedback`; the
+  output is what reaches the student, so the system prompt tells the LLM
+  not to quote or paraphrase the notes and to stay constructive). It digests the
   grading, it doesn't re-grade: student answers are not sent. Background
   about the assignment belongs in the rubric's `context` (which this call
   sees), not in the instructions -- a per-question `context` is *not* seen.
@@ -719,16 +725,23 @@ carried on `GradeTrace.info`, copied onto the answer by `_grade_answers`.
 Grading one answer is **two steps, always** (no per-rubric switch):
 
 1. the grading LLM (`grade_answer`) reads the answer and writes the
-   feedback; it also proposes a level, kept only for the record
-   (`GradeDecision.llm_level`);
+   **teacher feedback** (`Grade.teacher_feedback`: internal, critical --
+   mistakes, misalignments, inaccuracies -- never exported to students; the
+   only text always generated); it also proposes a level, kept only for the
+   record (`GradeDecision.llm_level`), and, only if the rubric's
+   `question_feedback` flag is on (default), the student-facing
+   `Grade.feedback` (2-3 sentences). With the flag off `feedback` is `None`
+   and the feedback report shows levels only;
 2. a "System One" **decision model** -- one that answers typed questions
    with a probability per option instead of generating text -- reads the
-   question material, the answer and that feedback, **never the LLM's
-   level and never images**, and picks one of the rubric's levels.
+   question material, the answer and that **teacher feedback**, **never the
+   LLM's level, never the student-facing feedback and never images**, and
+   picks one of the rubric's levels (`decision.teacher_text`: grades written
+   before `teacher_feedback` existed fall back to their `feedback`).
 
 Its pick *is* the answer's level (`final_grade`: the decision's level with
-the LLM's feedback). That is the consensus: the decision model judging the
-case the LLM made in its feedback, not a yes/no check of the LLM's level.
+the LLM's feedback texts). That is the consensus: the decision model judging the
+case the LLM made in its teacher feedback, not a yes/no check of the LLM's level.
 `AnsweredQuestion.grade` holds that final grade, `AnsweredQuestion.decision`
 (`GradeDecision`, JSONB, no migration) how it was reached: `choice`,
 `probabilities` over every level, `confidence`, `llm_level`, `usage`,
@@ -747,7 +760,7 @@ existed get it rebuilt client-side from their own fields.
   `Choice` whose options are the scale's level ids (worst to best, the
   descriptions as criteria -- scores never reach a model); the `state` is
   the same question fields `build_system_prompt` uses, the answer and
-  `grader_feedback`. The level descriptions are therefore all the decision
+  `grader_feedback` (the teacher feedback). The level descriptions are therefore all the decision
   model has to tell levels apart (the rubric-creation skill says so).
 - **Providers** (`llm.get_decision_model`, `DECISION_PROVIDER_REQUIREMENTS`):
   - `openrouter`: **our own adapter** (`grading/decision_openrouter.py`,
@@ -824,6 +837,19 @@ existed get it rebuilt client-side from their own fields.
   decision's `info`) inside
   `AnswerGradeEditor`, so it's on the submission page and in the grid's
   cell modal, and in the rubric page's "Test this question" panel.
+
+## Feedback texts and who sees them
+
+`Grade` (`grading/models.py`) carries two texts. **`teacher_feedback`** is
+internal: always written by the grading LLM, shown only to the TA
+(`AnswerGradeEditor.tsx`, the test-answer panel), read by the decision model
+and the general feedback call, and **never** in the feedback report or any
+export. **`feedback`** is student-facing and `None` when the rubric has
+`question_feedback: false` (`Rubric.question_feedback`, with
+`Rubric.general_feedback`: two booleans, default true, migration 0006;
+YAML keys of the same names, must be booleans). A manual override
+(`manual_grade`) has only `feedback`, optional. Adding another place that
+shows grades to students: use `feedback` only, and tolerate `None`.
 
 ## Manual grade overrides
 
@@ -1181,7 +1207,7 @@ means "go deal with the submissions/batches first," not "retry."
 ### Interactively testing a rubric (`POST /rubrics/{id}/test-answer`)
 
 A "try it before you upload a real exam" endpoint: `{question_id, answer}`
-in, a `Grade` (level + feedback) out, synchronously -- both grading steps,
+in, a `Grade` (level + feedback + teacher feedback) out, synchronously -- both grading steps,
 so the level is the decision model's (`TestAnswerResult` also carries the
 `decision`, see "The grading decision"). No submission is
 created, nothing touches MinIO or Celery, and nothing is persisted at all --

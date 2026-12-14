@@ -214,3 +214,21 @@ async def test_render_feedback_html_shows_question_and_labels():
     feedback = html_out.index("Feedback:")
     assert question < answer < html_out.index("It crashed because") < feedback
     assert feedback < html_out.index("Correctly identifies the OOM kill.")
+
+
+async def test_render_feedback_html_never_shows_teacher_feedback_and_omits_missing_feedback():
+    answer = AnsweredQuestion(
+        question_id="answer1",
+        student_answer="It crashed.",
+        grade=Grade(level="solid", feedback="Student-facing text.", teacher_feedback="INTERNAL secret."),
+    )
+    html_out = render_feedback_html(_submission(answers=[answer]))
+    assert "Student-facing text." in html_out
+    assert "INTERNAL secret." not in html_out
+
+    # A rubric without per-question feedback: level only, no empty "Feedback:" label.
+    answer.grade = Grade(level="solid", teacher_feedback="INTERNAL secret.")
+    html_out = render_feedback_html(_submission(answers=[answer]))
+    assert "INTERNAL secret." not in html_out
+    assert "Feedback:" not in html_out
+    assert "Solid" in html_out

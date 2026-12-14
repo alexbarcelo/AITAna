@@ -1543,7 +1543,12 @@ export interface components {
              * Feedback
              * @description Short (2-3 sentence), specific feedback addressed to the student: what they got right and, more importantly, what they are missing.
              */
-            feedback: string;
+            feedback?: string | null;
+            /**
+             * Teacher Feedback
+             * @description Internal feedback for the teacher, never shown to the student: a short, critical assessment focused on mistakes, misalignments with the grading instructions or model answer, inaccuracies and missing points. State what is wrong or missing, concretely; mention what is right only if needed.
+             */
+            teacher_feedback?: string | null;
         };
         /**
          * GradeDecision
@@ -1553,7 +1558,7 @@ export interface components {
          *     Grading is two steps: the grading LLM reads the answer and writes the
          *     feedback (it also proposes a level: `llm_level`); then a "System One"
          *     decision model reads the question material, the answer and that
-         *     feedback -- **not** the LLM's level -- and picks the final level among
+         *     teacher feedback -- **not** the LLM's level -- and picks the final level among
          *     the rubric's grading levels, with a probability for each. Its `choice`
          *     is the answer's `grade.level`. If the decision failed (`error`), the
          *     grade falls back to `llm_level` and the decision can be re-run alone
@@ -1821,6 +1826,16 @@ export interface components {
             context?: string | null;
             /** General Feedback Instructions */
             general_feedback_instructions?: string | null;
+            /**
+             * Question Feedback
+             * @default true
+             */
+            question_feedback: boolean;
+            /**
+             * General Feedback
+             * @default true
+             */
+            general_feedback: boolean;
             /** Questions */
             questions: components["schemas"]["Question"][];
         };
@@ -1843,6 +1858,16 @@ export interface components {
             context?: string | null;
             /** General Feedback Instructions */
             general_feedback_instructions?: string | null;
+            /**
+             * Question Feedback
+             * @default true
+             */
+            question_feedback: boolean;
+            /**
+             * General Feedback
+             * @default true
+             */
+            general_feedback: boolean;
             /** Questions */
             questions: components["schemas"]["Question"][];
             /**
@@ -1881,6 +1906,16 @@ export interface components {
             context?: string | null;
             /** General Feedback Instructions */
             general_feedback_instructions?: string | null;
+            /**
+             * Question Feedback
+             * @default true
+             */
+            question_feedback: boolean;
+            /**
+             * General Feedback
+             * @default true
+             */
+            general_feedback: boolean;
             /** Questions */
             questions: components["schemas"]["Question"][];
             /**
@@ -2053,7 +2088,7 @@ export interface components {
         /**
          * TestAnswerResult
          * @description The final `Grade` (the decision model's level with the LLM's
-         *     feedback), plus how that level was decided. `decision` is `None` for a
+         *     feedback texts), plus how that level was decided. `decision` is `None` for a
          *     blank answer (no model involved).
          */
         TestAnswerResult: {
@@ -2066,7 +2101,12 @@ export interface components {
              * Feedback
              * @description Short (2-3 sentence), specific feedback addressed to the student: what they got right and, more importantly, what they are missing.
              */
-            feedback: string;
+            feedback?: string | null;
+            /**
+             * Teacher Feedback
+             * @description Internal feedback for the teacher, never shown to the student: a short, critical assessment focused on mistakes, misalignments with the grading instructions or model answer, inaccuracies and missing points. State what is wrong or missing, concretely; mention what is right only if needed.
+             */
+            teacher_feedback?: string | null;
             decision?: components["schemas"]["GradeDecision"] | null;
         };
         /** ValidationError */

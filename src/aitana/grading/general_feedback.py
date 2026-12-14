@@ -38,10 +38,17 @@ SYSTEM_PROMPT_TEMPLATE = """\
 You are a teaching assistant writing the general feedback for a
 master's-level student's submission. Every question has already been
 graded; the user message lists, for each question, its name, the grade
-level it got and the feedback the student received for it. Digest them
+level it got and the teacher's internal feedback on it (the grader's critical
+assessment, not text the student saw). Digest them
 into a single short feedback addressed directly to the student, following
 the instructions below. Do not re-grade the questions and do not repeat
 every question's feedback.
+
+The teacher's notes are internal and blunt: the student must never see them
+as such. Do not quote or closely paraphrase them, do not mention that
+there are teacher notes, and do not refer to questions by their internal
+names. Use them only to decide what to tell the student, in your own
+words, in a constructive and respectful tone.
 {rubric_context_section}
 # Grading scale
 The levels each question could get, worst to best:
@@ -65,8 +72,10 @@ class _GeneralFeedbackOutput(BaseModel):
     feedback: str = Field(description="The general feedback, addressed directly to the student.")
 
 
-def has_general_feedback(instructions: str | None) -> bool:
-    return bool(instructions and instructions.strip())
+def has_general_feedback(instructions: str | None, enabled: bool = True) -> bool:
+    """Written only when the rubric's `general_feedback` flag is on *and* it
+    has instructions."""
+    return enabled and bool(instructions and instructions.strip())
 
 
 def build_system_prompt(
@@ -88,7 +97,13 @@ def build_human_message(items: list[GeneralFeedbackItem]) -> HumanMessage:
         if item.grade is None:
             blocks.append(f"## {item.title}\nGrade: (not graded)")
         else:
-            blocks.append(f"## {item.title}\nGrade: {item.grade.level}\nFeedback: {item.grade.feedback.strip()}")
+            block = f"## {item.title}\nGrade: {item.grade.level}"
+            # The teacher feedback, never the student-facing text (a grade
+            # from before it existed, or a manual one, falls back to `feedback`).
+            text = item.grade.teacher_feedback or item.grade.feedback
+            if text and text.strip():
+                block += f"\nFeedback: {text.strip()}"
+            blocks.append(block)
     return HumanMessage(content="\n\n".join(blocks))
 
 

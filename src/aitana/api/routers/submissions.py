@@ -538,7 +538,9 @@ async def reevaluate_grading_decision(
     # The LLM's own grade: its feedback is unchanged by a decision, its level
     # is kept on the previous decision.
     llm_grade = Grade(
-        level=answer.decision.llm_level if answer.decision else answer.grade.level, feedback=answer.grade.feedback
+        level=answer.decision.llm_level if answer.decision else answer.grade.level,
+        feedback=answer.grade.feedback,
+        teacher_feedback=answer.grade.teacher_feedback,
     )
     decision = await setup.decide(
         question,
@@ -612,8 +614,10 @@ async def regenerate_submission_general_feedback(
     place (the new LLM text shows under it)."""
     llm_model = await require_llm_model(session, model_id)
     submission = await get_submission_or_404(session, submission_id)
-    if not has_general_feedback(submission.rubric.general_feedback_instructions):
-        raise HTTPException(status_code=422, detail="This rubric has no general feedback instructions")
+    if not has_general_feedback(submission.rubric.general_feedback_instructions, submission.rubric.general_feedback):
+        raise HTTPException(
+            status_code=422, detail="This rubric gives no general feedback (flag off or no instructions)"
+        )
     if submission.status != SubmissionStatus.GRADED:
         raise HTTPException(status_code=409, detail="Only a graded submission's general feedback can be regenerated")
     # `grading` keeps manual edits out until the worker is done (and makes
@@ -766,8 +770,10 @@ async def regenerate_general_feedback_bulk(
             select(Submission).options(selectinload(Submission.rubric)).where(Submission.id.in_(body.submission_ids))
         )
     )
-    if any(not has_general_feedback(s.rubric.general_feedback_instructions) for s in submissions):
-        raise HTTPException(status_code=422, detail="Not every submission's rubric has general feedback instructions")
+    if any(
+        not has_general_feedback(s.rubric.general_feedback_instructions, s.rubric.general_feedback) for s in submissions
+    ):
+        raise HTTPException(status_code=422, detail="Not every submission's rubric gives general feedback")
     graded = [s for s in submissions if s.status == SubmissionStatus.GRADED]
     # Same as the single-submission endpoint: `grading` keeps manual edits
     # out until the worker is done; commit before enqueueing.

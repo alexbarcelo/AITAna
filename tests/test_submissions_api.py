@@ -482,9 +482,9 @@ async def test_set_manual_grade_keeps_llm_grade(client):
     )
     assert resp.status_code == 200
     answer = resp.json()["answers"][0]
-    assert answer["manual_grade"] == {"level": "solid", "feedback": "TA says"}
+    assert answer["manual_grade"] == {"level": "solid", "feedback": "TA says", "teacher_feedback": None}
     assert answer["manual_graded_at"] is not None
-    assert answer["grade"] == {"level": "some_effort", "feedback": "LLM says"}
+    assert answer["grade"] == {"level": "some_effort", "feedback": "LLM says", "teacher_feedback": None}
 
     stored = (await reload(client.db, Submission, submission_id)).answers[0]
     assert stored.manual_grade == Grade(level="solid", feedback="TA says")

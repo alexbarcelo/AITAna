@@ -50,7 +50,11 @@ class FakeDecisionModel(BaseDecisionModel):
         )
 
 
-LLM_GRADE = Grade(level="solid", feedback="Explains containers, but never mentions images.")
+LLM_GRADE = Grade(
+    level="solid",
+    feedback="Nice start! Add something about images.",
+    teacher_feedback="Explains containers, but never mentions images.",
+)
 
 
 def _question(**fields) -> Question:
@@ -101,7 +105,8 @@ async def test_decide_level_picks_the_level_and_records_the_llm_one():
     assert decision.decided_at is not None
 
     [(state, questions)] = model.calls
-    assert state["grader_feedback"] == LLM_GRADE.feedback
+    assert state["grader_feedback"] == LLM_GRADE.teacher_feedback
+    assert LLM_GRADE.feedback not in str(state), "the student-facing feedback must never reach the decision model"
     assert "solid" not in str(state), "the LLM's level must never reach the decision model"
     assert list(questions) == [QUESTION_KEY]
 
@@ -121,7 +126,16 @@ async def test_decide_level_rejects_a_level_outside_the_scale():
 
 def test_final_grade_takes_the_decision_level_and_the_llm_feedback():
     decision = GradeDecision(provider="fake", model="m", llm_level="solid", choice="some_effort")
-    assert final_grade(LLM_GRADE, decision) == Grade(level="some_effort", feedback=LLM_GRADE.feedback)
+    assert final_grade(LLM_GRADE, decision) == Grade(
+        level="some_effort", feedback=LLM_GRADE.feedback, teacher_feedback=LLM_GRADE.teacher_feedback
+    )
+
+
+async def test_decide_level_falls_back_to_feedback_for_legacy_grades():
+    legacy = Grade(level="solid", feedback="Old single feedback.")
+    model = FakeDecisionModel(probabilities={"solid": 1.0}, calls=[])
+    await decide_level(model, "fake", _question(), "x", legacy, DEFAULT_GRADING_SCALE)
+    assert model.calls[0][0]["grader_feedback"] == "Old single feedback."
 
 
 def test_final_grade_falls_back_to_the_llm_level():

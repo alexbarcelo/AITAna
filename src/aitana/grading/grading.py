@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT_TEMPLATE = """\
 You are a teaching assistant grading a master's-level student's answer to a
 hands-on lab question. Grade at a COARSE level only: the goal is fast,
-useful feedback for the student and teacher, not a precise score.
+a reliable level and an honest assessment, not a precise score.
 {rubric_context_section}
 # Question
 {question}
@@ -57,7 +57,16 @@ useful feedback for the student and teacher, not a precise score.
 Assign exactly one level:
 {grading_levels}
 
-Then give short (2-3 sentence), specific feedback addressed directly to the
+Then write the teacher feedback: an internal, critical assessment that is never
+shown to the student. Focus on mistakes, misalignments with the grading
+instructions or model answer, inaccuracies and missing points; be concrete and
+brief, and justify the level you assigned.
+{student_feedback_section}"""
+
+# Only appended when the rubric gives per-question feedback to students
+# (`Rubric.question_feedback`).
+_STUDENT_FEEDBACK_SECTION = """
+Also give short (2-3 sentence), specific feedback addressed directly to the
 student: what they got right and, more importantly, what they are missing.
 """
 
@@ -105,7 +114,12 @@ def build_grading_section(grading_scale: list[GradingLevel]) -> str:
 
 
 def build_system_prompt(
-    question: Question, grading_scale: list[GradingLevel], image_count: int = 0, *, rubric_context: str | None = None
+    question: Question,
+    grading_scale: list[GradingLevel],
+    image_count: int = 0,
+    *,
+    rubric_context: str | None = None,
+    student_feedback: bool = True,
 ) -> str:
     points = "\n".join(f"- {p}" for p in question.expected_points) or "(none specified)"
     # Rubric-wide background (Rubric.context), shared by every question --
@@ -135,6 +149,7 @@ def build_system_prompt(
         images_section=images_section,
         python_tool_section=python_tool_section,
         grading_levels=build_grading_section(grading_scale),
+        student_feedback_section=_STUDENT_FEEDBACK_SECTION if student_feedback else "",
     )
 
 
@@ -404,8 +419,13 @@ async def grade_answer(
     on_trace: Callable[[GradeTrace], None] | None = None,
     images: Sequence[ExtractedImage] = (),
     rubric_context: str | None = None,
+    student_feedback: bool = True,
 ) -> Grade:
     """Grade one answer, returning the `Grade`.
+
+    `student_feedback` (`Rubric.question_feedback`): whether to also write the
+    student-facing `Grade.feedback`. The internal `teacher_feedback` is always
+    written.
 
     Async (`agent.ainvoke`): the worker grades a submission's questions
     concurrently on one event loop, and the API's `test-answer` endpoint
@@ -435,7 +455,13 @@ async def grade_answer(
     # Built unconditionally (cheap, no network) even for a blank answer, so a
     # trace always has the exact prompt that would have been sent -- useful
     # context even when no LLM call was actually made for it.
-    system_prompt = build_system_prompt(question, grading_scale, image_count=len(images), rubric_context=rubric_context)
+    system_prompt = build_system_prompt(
+        question,
+        grading_scale,
+        image_count=len(images),
+        rubric_context=rubric_context,
+        student_feedback=student_feedback,
+    )
 
     def _emit(
         grade: Grade, *, blank_short_circuit: bool, elapsed: float, messages: list[BaseMessage] | None = None
@@ -479,11 +505,16 @@ async def grade_answer(
         # The scale's score-0 level is, by definition, what a blank answer
         # gets (see `GradingScale`).
         logger.info("%s: blank answer, skipping LLM call", question.id)
-        grade = Grade(level=blank_level(grading_scale).id, feedback="No answer was provided for this question.")
+        blank_text = "No answer was provided for this question."
+        grade = Grade(
+            level=blank_level(grading_scale).id,
+            feedback=blank_text if student_feedback else None,
+            teacher_feedback=blank_text,
+        )
         _emit(grade, blank_short_circuit=True, elapsed=0.0)
         return grade
 
-    schema = grade_schema_for_scale(grading_scale)
+    schema = grade_schema_for_scale(grading_scale, student_feedback)
     logger.debug("%s: system prompt:\n%s", question.id, system_prompt)
 
     logger.info(
@@ -506,9 +537,13 @@ async def grade_answer(
     # Normalize back to the stable `Grade` shape -- `raw` is an instance of
     # the one-off schema grade_schema_for_scale() just built, not `Grade`
     # itself (see that function's docstring for why the two are separate).
-    grade = Grade(level=raw.level, feedback=raw.feedback)
+    grade = Grade(
+        level=raw.level,
+        feedback=raw.feedback if student_feedback else None,
+        teacher_feedback=raw.teacher_feedback,
+    )
     elapsed = time.perf_counter() - start
     logger.info("%s: graded as %s in %.2fs", question.id, grade.level, elapsed)
-    logger.debug("%s feedback: %s", question.id, grade.feedback)
+    logger.debug("%s teacher feedback: %s", question.id, grade.teacher_feedback)
     _emit(grade, blank_short_circuit=False, elapsed=elapsed, messages=messages)
     return grade

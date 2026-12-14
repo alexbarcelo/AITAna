@@ -56,6 +56,8 @@ context: |                     # optional: background shared by every question
   What the whole lab/exam is about (setup, dataset, tools in use...).
 general_feedback_instructions: |   # optional: enables one submission-wide feedback text
   Two or three sentences: overall result, main strength, the one thing to review first.
+question_feedback: true        # optional, default true: false = no per-question feedback for students (exams)
+general_feedback: true         # optional, default true: false = no general feedback at all
 questions:
   - id: answer1                # unique id; also the default answer slot name
     field: answer1             # optional: answer slot name, if different from id
@@ -103,9 +105,16 @@ questions:
 - **`general_feedback_instructions`** -- when set, after all questions are
   graded one more LLM call writes a short submission-wide "general feedback"
   following these instructions. That call sees the rubric `context`, the
-  grading scale and each question's title, level and feedback -- **not** the
-  student's answers and not per-question `context`. Omit it for no general
-  feedback.
+  grading scale and each question's title, level and internal teacher feedback -- **not** the
+  student-facing feedback, the student's answers and not per-question `context`. Omit it for no general
+  feedback. It is written only if `general_feedback` is not `false`.
+- **`question_feedback`** / **`general_feedback`** -- booleans, default `true`.
+  Set `question_feedback: false` for an exam where students must get no
+  feedback text: the grading LLM then writes only an internal teacher
+  feedback (mistakes, misalignments, inaccuracies; never shown to students,
+  and what the decision model reads), and the feedback report shows levels
+  only. `general_feedback: false` switches the general feedback off even when
+  instructions are set.
 
 ## Question keys
 
@@ -178,7 +187,8 @@ A list of levels `{id, description, score}`:
 - `description` -- shown verbatim to the LLM; it picks a level by its
   description, so make each one distinguishable. The final level is then
   decided by a separate decision model, which sees the question material,
-  the student's answer and the LLM's feedback (not the LLM's level), and
+  the student's answer and the LLM's internal teacher feedback (not its level,
+  not the student-facing feedback), and
   chooses among the levels **by these descriptions alone** -- vague or
   overlapping descriptions directly make the final grade less reliable.
 - `score` -- a number, used for ordering and the submission's score. **Never
@@ -201,7 +211,8 @@ should cap the grade ("No figure at all: at most `some_effort`").
 - A course: `course_slug:` or the `course_id` form field; an unknown
   `course_slug`/`edition_slug` is a `404`.
 - `slug`, `course_slug`, `edition_slug` must be strings; `context` and
-  `general_feedback_instructions` must be strings.
+  `general_feedback_instructions` must be strings; `question_feedback` and
+  `general_feedback` must be booleans.
 - `format` is one of `pdf_form`, `notebook`, `generic_document`.
 - Grading scale: >= 1 level, unique ids, exactly one level scoring 0. The
   old `{level_id: description}` mapping is not accepted.

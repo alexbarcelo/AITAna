@@ -16,7 +16,7 @@ from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Identity, Index, String, Text, UniqueConstraint, text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
@@ -152,6 +152,12 @@ class Rubric(Base):
     # short general feedback (grading/general_feedback.py). Unset = no
     # general feedback is written.
     general_feedback_instructions: Mapped[str | None] = mapped_column(Text)
+    # Whether students get feedback text at all (an exam may give none):
+    # per question (`Grade.feedback`, written by the grading LLM only when
+    # on) and the submission-wide general feedback (needs instructions too).
+    # The internal teacher feedback is always written.
+    question_feedback: Mapped[bool] = mapped_column(Boolean, default=True)
+    general_feedback: Mapped[bool] = mapped_column(Boolean, default=True)
     questions: Mapped[list[Question]] = mapped_column(PydanticJSONB(list[Question]), default=list)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -221,7 +227,8 @@ class AnsweredQuestion(BaseModel):
     # Images attached to this answer's grading call (Question.include_images);
     # the images themselves are re-extracted from the file on demand.
     image_count: int = 0
-    # The automatic grade: the grading LLM's feedback with the level the
+    # The automatic grade: the grading LLM's feedback texts (student-facing
+    # `feedback` if the rubric gives any, internal `teacher_feedback`) with the level the
     # decision model picked (`decision`; the LLM's own level when there was
     # no successful decision) -- never edited by hand. A TA's correction goes
     # in `manual_grade`, so both stay visible, and a re-grade refreshes this
@@ -236,7 +243,7 @@ class AnsweredQuestion(BaseModel):
     error: str | None = None
     # How `grade.level` was decided (grading/decision.py): the decision
     # model's pick among the scale's levels, from the context, the answer and
-    # the LLM's feedback (not its level, kept here as `llm_level`), with a
+    # the LLM's teacher feedback (not its level, kept here as `llm_level`), with a
     # probability per level. Cleared and refreshed along with `grade`.
     decision: GradeDecision | None = None
     manual_grade: Grade | None = None

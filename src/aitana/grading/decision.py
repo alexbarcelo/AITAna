@@ -3,15 +3,17 @@
 Grading one answer is two steps:
 
 1. the grading LLM (`grading.grade_answer`) reads the answer and writes the
-   feedback -- it also proposes a level, kept for the record only;
+   internal teacher feedback (critical, never shown to students) -- it also
+   proposes a level, kept for the record only;
 2. a "System One" decision model (`langchain_core.decisions.BaseDecisionModel`,
    built by `llm.get_decision_model`) reads the question material, the
-   student's answer and that feedback -- **not** the LLM's level -- and picks
+   student's answer and that teacher feedback -- **not** the LLM's level, and
+   never the student-facing feedback -- and picks
    one of the rubric's grading levels, with a probability for every level.
 
 That pick is the answer's level (`final_grade`): the consensus between the
 two models is the decision model judging the case the LLM made in its
-feedback, not a yes/no check of the LLM's level. Images are never sent to
+teacher feedback, not a yes/no check of the LLM's level. Images are never sent to
 the decision model (text only).
 
 Pure (no `db/`), like the rest of `grading/`. `decide_level` never raises: a
@@ -41,7 +43,7 @@ QUESTION_KEY = "grade"
 
 _INSTRUCTIONS = (
     "You are deciding the grade of a student's answer to a lab or exam question. "
-    "`grader_feedback` is a grader's written assessment of `student_answer`; "
+    "`grader_feedback` is a grader's critical, internal assessment of `student_answer`; "
     "check it against the question, the grading instructions and the answer itself. "
     "Which grading level does `student_answer` deserve?"
 )
@@ -50,14 +52,14 @@ _INSTRUCTIONS = (
 def build_state(
     question: Question,
     student_answer: str,
-    feedback: str,
+    teacher_feedback: str,
     *,
     rubric_context: str | None = None,
 ) -> dict[str, Any]:
     """The decision model's input: the same question material the grading
     LLM's system prompt is built from (`grading.build_system_prompt`), the
-    answer, and the grading LLM's feedback. Unset optional fields are left
-    out. Never the LLM's level, never images."""
+    answer, and the grading LLM's teacher feedback. Unset optional fields are
+    left out. Never the LLM's level, the student-facing feedback or images."""
     state: dict[str, Any] = {}
     if rubric_context and rubric_context.strip():
         state["assignment_context"] = rubric_context.strip()
@@ -70,8 +72,13 @@ def build_state(
     if question.expected_points:
         state["points_a_good_answer_covers"] = list(question.expected_points)
     state["student_answer"] = student_answer
-    state["grader_feedback"] = feedback
+    state["grader_feedback"] = teacher_feedback
     return state
+
+
+def teacher_text(grade: Grade) -> str:
+    """What the decision model reads as the grader's assessment."""
+    return grade.teacher_feedback or grade.feedback or ""
 
 
 def build_question(grading_scale: list[GradingLevel]) -> Choice:
@@ -95,8 +102,9 @@ async def decide_level(
     rubric_context: str | None = None,
     configured_from: str | None = None,
 ) -> GradeDecision:
-    """Ask the decision model for the level, given the LLM's feedback (not
-    its level, recorded as `llm_level` only). `configured_from`
+    """Ask the decision model for the level, given the LLM's teacher feedback
+    (not its level, recorded as `llm_level` only; a grade written before
+    teacher feedback existed falls back to its `feedback`). `configured_from`
     (`"registry"`: Settings > Models) is recorded in `info` as provenance."""
     decision = GradeDecision(provider=provider, model=decision_model.model, llm_level=llm_grade.level)
     start = time.perf_counter()
@@ -104,7 +112,7 @@ async def decide_level(
     try:
         response = await decision_model.ainvoke(
             {
-                "state": build_state(question, student_answer, llm_grade.feedback, rubric_context=rubric_context),
+                "state": build_state(question, student_answer, teacher_text(llm_grade), rubric_context=rubric_context),
                 "questions": {QUESTION_KEY: build_question(grading_scale)},
             }
         )
@@ -198,12 +206,12 @@ def failed_decision(
 
 
 def final_grade(llm_grade: Grade, decision: GradeDecision | None) -> Grade:
-    """The answer's grade: the LLM's feedback with the decision model's
+    """The answer's grade: the LLM's feedback texts with the decision model's
     level -- or the LLM's own level when there was no (successful)
     decision."""
     if decision is None or decision.choice is None:
         return llm_grade
-    return Grade(level=decision.choice, feedback=llm_grade.feedback)
+    return Grade(level=decision.choice, feedback=llm_grade.feedback, teacher_feedback=llm_grade.teacher_feedback)
 
 
 @dataclass

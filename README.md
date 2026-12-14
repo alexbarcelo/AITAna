@@ -241,6 +241,8 @@ context: |               # optional -- background shared by every question (lab 
   What the whole lab/exam is about, sent with every question's grading prompt.
 general_feedback_instructions: |  # optional -- one "general feedback" for the whole submission
   Two sentences: the strongest point overall, then the one thing to review first.
+question_feedback: true          # optional, default true -- false = students get no per-question feedback (e.g. exams)
+general_feedback: true           # optional, default true -- false = no general feedback even with instructions
 questions:
   - id: answer1          # label; also the default answer-slot name (PDF field / notebook tag)
     field: answer1       # optional override if the answer slot is named differently
@@ -321,16 +323,19 @@ For each question in the rubric:
 - The student's extracted answer text is the **user/human message**.
 - The LLM returns a structured grade (`src/aitana/grading/models.py`): one
   of that rubric's `grading_scale` level ids (the default scale's four are
-  `not_attempted` / `some_effort` / `almost_there` / `solid`), plus 2-3
-  sentences of feedback aimed at the student's specific gaps. The set of
+  `not_attempted` / `some_effort` / `almost_there` / `solid`), plus an
+  internal **teacher feedback** (mistakes, misalignments, inaccuracies --
+  never shown to students) and, unless the rubric sets `question_feedback:
+  false`, 2-3 sentences of feedback aimed at the student's specific gaps. The set of
   valid levels is enforced per grading call, not a fixed global list --
   each rubric can define its own scale (see `AGENTS.md`'s "Pluggable
   grading scales").
 
-If the rubric has `general_feedback_instructions`, one more LLM call follows once
+If the rubric has `general_feedback_instructions` (and `general_feedback` isn't
+`false`), one more LLM call follows once
 every question is graded: it gets the rubric's `context`, its grading scale
-and, for each question, its title, grade level and feedback (the TA's manual
-grade if there is one -- not the student's answers), and digests them into a
+and, for each question, its title, grade level and the internal teacher feedback (the TA's manual
+level if there is one -- not the student's answers, never the student-facing feedback), and digests them into a
 single short **general feedback** following those instructions. It's shown
 on the submission page and at the top of the feedback report. A TA can
 override its text, or **regenerate** it from the current grades (e.g.
@@ -338,12 +343,12 @@ after overriding some of them) without re-grading anything else. Without
 `general_feedback_instructions`, no general feedback is written.
 
 **The level is decided in a second step.** Once the LLM has written its
-feedback, a "System One" decision model (an OpenRouter decision model or
+teacher feedback, a "System One" decision model (an OpenRouter decision model or
 Gemini's; register as many as you like in **Settings > Models**, one is the
 default and each browser can pick its own; `DECISION_PROVIDER`/`DECISION_MODEL`
 from `.env` register the first default, see `.env.example`) reads the question material, the student's
-answer and that feedback -- but not the LLM's proposed level, and no
-images -- and picks one of the rubric's levels, with a probability for each.
+answer and that teacher feedback -- but not the LLM's proposed level, the
+student-facing feedback or any image -- and picks one of the rubric's levels, with a probability for each.
 That pick is the answer's level; the LLM's proposal is kept for reference.
 Each answer shows the decision (per-level probabilities) and a
 **Re-evaluate grading decision** button that re-runs only this step. If the

@@ -185,7 +185,10 @@ def render_feedback_html(
             else:
                 style = "background:#f1f5f9;color:#475569;"
             badge = f'<span class="badge" style="{style}">{html.escape(_prettify_level(grade.level))}</span>'
-            feedback = f'<p class="label">Feedback:</p><p class="feedback">{html.escape(grade.feedback)}</p>'
+            # Student-facing text only, and only when there is some (a rubric
+            # may give none); never `teacher_feedback`.
+            if grade.feedback:
+                feedback = f'<p class="label">Feedback:</p><p class="feedback">{html.escape(grade.feedback)}</p>'
 
         answer_text = (
             html.escape(answer.student_answer)

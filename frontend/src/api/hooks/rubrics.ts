@@ -49,6 +49,9 @@ export function useCreateRubric() {
       format: SubmissionFormat
       grading_scale?: GradingScale
       context?: string | null
+      general_feedback_instructions?: string | null
+      question_feedback: boolean
+      general_feedback: boolean
       questions: Question[]
     }) => unwrap(client.POST('/rubrics', { body })) as Promise<Rubric>,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.rubrics }),
@@ -72,6 +75,9 @@ export function useUpdateRubric() {
       format: SubmissionFormat
       grading_scale?: GradingScale
       context?: string | null
+      general_feedback_instructions?: string | null
+      question_feedback: boolean
+      general_feedback: boolean
       questions: Question[]
     }) =>
       unwrap(

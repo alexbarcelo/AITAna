@@ -74,7 +74,13 @@ function QuestionTestPanel({
         {testAnswer.data && (
           <div className="space-y-2 rounded-md bg-muted p-3">
             <GradeBadge level={testAnswer.data.level} scale={gradingScale} />
-            <p className="text-sm whitespace-pre-wrap">{testAnswer.data.feedback}</p>
+            {testAnswer.data.feedback && <p className="text-sm whitespace-pre-wrap">{testAnswer.data.feedback}</p>}
+            {testAnswer.data.teacher_feedback && (
+              <div className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+                <p className="font-medium">Teacher feedback (internal, never shown to students)</p>
+                <p className="whitespace-pre-wrap">{testAnswer.data.teacher_feedback}</p>
+              </div>
+            )}
             {testAnswer.data.decision && (
               <GradingDecisionPanel decision={testAnswer.data.decision} scale={gradingScale} />
             )}
@@ -266,7 +272,12 @@ export default function RubricDetailPage() {
             ) : (
               <p className="text-sm text-muted-foreground">No rubric-wide context.</p>
             )}
-            {rubric.general_feedback_instructions ? (
+            <p className="text-sm text-muted-foreground">
+              {rubric.question_feedback
+                ? 'Students get feedback on each question.'
+                : 'Students get no per-question feedback (internal teacher feedback only).'}
+            </p>
+            {rubric.general_feedback && rubric.general_feedback_instructions ? (
               <Section label="General feedback instructions">{rubric.general_feedback_instructions}</Section>
             ) : (
               <p className="text-sm text-muted-foreground">No general feedback for this rubric.</p>

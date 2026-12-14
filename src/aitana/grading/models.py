@@ -76,6 +76,12 @@ _FEEDBACK_DESCRIPTION = (
     "what they got right and, more importantly, what they are missing."
 )
 
+_TEACHER_FEEDBACK_DESCRIPTION = (
+    "Internal feedback for the teacher, never shown to the student: a short, critical assessment "
+    "focused on mistakes, misalignments with the grading instructions or model answer, inaccuracies "
+    "and missing points. State what is wrong or missing, concretely; mention what is right only if needed."
+)
+
 
 class Grade(BaseModel):
     """A single graded answer, as stored (`AnsweredQuestion.grade`).
@@ -90,7 +96,13 @@ class Grade(BaseModel):
     """
 
     level: str = Field(description="Identifier of the assigned grading level (one of the rubric's grading_scale ids).")
-    feedback: str = Field(description=_FEEDBACK_DESCRIPTION)
+    # Student-facing. `None` when the rubric gives no per-question feedback
+    # (`Rubric.question_feedback`), or for a manual override with no text.
+    feedback: str | None = Field(default=None, description=_FEEDBACK_DESCRIPTION)
+    # Internal assessment by the grading LLM, never exported to students; what
+    # the decision model reads. `None` on grades written before it existed and
+    # on manual overrides.
+    teacher_feedback: str | None = Field(default=None, description=_TEACHER_FEEDBACK_DESCRIPTION)
 
 
 class GradeTrace(BaseModel):
@@ -162,7 +174,7 @@ class GradeDecision(BaseModel):
     Grading is two steps: the grading LLM reads the answer and writes the
     feedback (it also proposes a level: `llm_level`); then a "System One"
     decision model reads the question material, the answer and that
-    feedback -- **not** the LLM's level -- and picks the final level among
+    teacher feedback -- **not** the LLM's level -- and picks the final level among
     the rubric's grading levels, with a probability for each. Its `choice`
     is the answer's `grade.level`. If the decision failed (`error`), the
     grade falls back to `llm_level` and the decision can be re-run alone
@@ -188,7 +200,7 @@ class GradeDecision(BaseModel):
     info: dict[str, Any] | None = None
 
 
-def grade_schema_for_scale(grading_scale: list[GradingLevel]) -> type[BaseModel]:
+def grade_schema_for_scale(grading_scale: list[GradingLevel], student_feedback: bool = True) -> type[BaseModel]:
     """Build a one-off structured-output schema for one grading call.
 
     `Grade.level` can't statically enumerate valid values (they're per-rubric
@@ -199,13 +211,18 @@ def grade_schema_for_scale(grading_scale: list[GradingLevel]) -> type[BaseModel]
     `grade_answer()` call rather than cached: it's cheap (one `create_model`
     call) and rubrics aren't typically graded back-to-back with different
     scales in a way that would make caching worthwhile.
+
+    `teacher_feedback` is always asked for; the student-facing `feedback`
+    only when `student_feedback` (`Rubric.question_feedback`).
     """
     levels = tuple(level.id for level in ordered_levels(grading_scale))
-    return create_model(
-        "GradeOutput",
-        level=(Literal[levels], Field(description=f"Exactly one of: {', '.join(levels)}.")),
-        feedback=(str, Field(description=_FEEDBACK_DESCRIPTION)),
-    )
+    fields: dict[str, Any] = {
+        "level": (Literal[levels], Field(description=f"Exactly one of: {', '.join(levels)}.")),
+        "teacher_feedback": (str, Field(description=_TEACHER_FEEDBACK_DESCRIPTION)),
+    }
+    if student_feedback:
+        fields["feedback"] = (str, Field(description=_FEEDBACK_DESCRIPTION))
+    return create_model("GradeOutput", **fields)
 
 
 class SubmissionFormat(str, Enum):

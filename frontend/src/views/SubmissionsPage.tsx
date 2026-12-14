@@ -369,7 +369,7 @@ function BulkActions({ submissions, rubric }: { submissions: Submission[]; rubri
   // Drop a stale pick when the rubric changes to one without that question.
   const question = rubric.questions.some((q) => q.id === questionId) ? questionId : ALL_QUESTIONS
   const anyInProgress = submissions.some((s) => IN_PROGRESS_STATUSES.includes(s.status))
-  const hasGeneralFeedback = Boolean(rubric.general_feedback_instructions?.trim())
+  const hasGeneralFeedback = rubric.general_feedback && Boolean(rubric.general_feedback_instructions?.trim())
 
   async function handleRegrade() {
     const ok = await confirm({

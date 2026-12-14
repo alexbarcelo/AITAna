@@ -221,6 +221,7 @@ async def _grade_submission(
             images=extracted.images,
             rubric_context=rubric.context,
             decision=await decision_setup(session, decision_model_id),
+            student_feedback=rubric.question_feedback,
         )
         if failed := [a.question_id for a in submission.answers if a.error is not None]:
             # Every other question is graded and kept; a regrade of just
@@ -232,7 +233,7 @@ async def _grade_submission(
                 "See each answer's error; regrade to retry."
             )
         else:
-            if has_general_feedback(rubric.general_feedback_instructions):
+            if has_general_feedback(rubric.general_feedback_instructions, rubric.general_feedback):
                 await _write_general_feedback(
                     submission, chat_model, llm_model.provider, llm_model.model, llm_model.reasoning_effort
                 )
@@ -399,6 +400,16 @@ async def _suggest(session: AsyncSession, submission: Submission, model_id: int 
     await _commit(session)
 
 
+def _general_feedback_grade(answer: AnsweredQuestion) -> Grade | None:
+    """What the general feedback reads for one answer: the LLM's teacher
+    feedback with its level, never the student-facing text. A TA's override
+    stands as is (its level and its own text): the LLM's assessment may
+    contradict it."""
+    if answer.manual_grade is not None or answer.grade is None or not answer.grade.teacher_feedback:
+        return answer.effective_grade
+    return Grade(level=answer.grade.level, teacher_feedback=answer.grade.teacher_feedback)
+
+
 async def _write_general_feedback(
     submission: Submission, chat_model: BaseChatModel, provider: str, model: str, reasoning_effort: str | None
 ) -> None:
@@ -409,7 +420,7 @@ async def _write_general_feedback(
     rubric = submission.rubric
     titles = {q.id: q.title for q in rubric.questions}
     items = [
-        GeneralFeedbackItem(title=titles.get(a.question_id, a.question_id), grade=a.effective_grade)
+        GeneralFeedbackItem(title=titles.get(a.question_id, a.question_id), grade=_general_feedback_grade(a))
         for a in submission.answers
     ]
     try:
@@ -542,6 +553,7 @@ async def _grade_answers(
     rubric_context: str | None = None,
     concurrency: int | None = None,
     decision: DecisionSetup | None = None,
+    student_feedback: bool = True,
 ) -> None:
     """Grade the questions concurrently (at most `concurrency` LLM calls at
     once, default `GRADING_CONCURRENCY`), committing each result as soon as
@@ -569,7 +581,7 @@ async def _grade_answers(
 
     `decision` (always passed by `_grade_submission`) runs the decision
     step right after each question's LLM grading, in the same concurrency
-    slot: the decision model picks the final level from the LLM's feedback
+    slot: the decision model picks the final level from the LLM's teacher feedback
     (grading/decision.py). The answer's `grade` is that final grade,
     `decision` records how it was reached; the trace keeps the LLM's own
     grade plus the decision. Blank answers get no decision (no model is
@@ -602,6 +614,7 @@ async def _grade_answers(
                     on_trace=_capture,
                     images=answer_images,
                     rubric_context=rubric_context,
+                    student_feedback=student_feedback,
                 )
             except Exception as exc:  # noqa: BLE001 -- recorded on the answer, the other questions go on
                 return i, None, None, exc, None
