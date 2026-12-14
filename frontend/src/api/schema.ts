@@ -1008,32 +1008,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/llm/decision-model": {
+    "/llm/decision-models": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** List Decision Models */
+        get: operations["list_decision_models_llm_decision_models_get"];
+        put?: never;
         /**
-         * Get Decision Model Status
-         * @description The decision model in use and whether it's usable here.
+         * Create Decision Model
+         * @description Register a decision model. `422` for an unknown or unusable provider
+         *     or a blank model, `409` if the pair exists. The first one becomes the
+         *     default.
          */
-        get: operations["get_decision_model_status_llm_decision_model_get"];
-        /**
-         * Set Decision Model
-         * @description Choose the deployment's decision model; overrides the `DECISION_*`
-         *     settings until removed. Applies to gradings started from now on. `422`
-         *     for an unknown or unusable provider, or a blank model.
-         */
-        put: operations["set_decision_model_llm_decision_model_put"];
+        post: operations["create_decision_model_llm_decision_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/llm/decision-models/{decision_model_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Default Decision Model */
+        put: operations["set_default_decision_model_llm_decision_models__decision_model_id__default_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/llm/decision-models/{decision_model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
         /**
-         * Reset Decision Model
-         * @description Forget the saved choice: the `DECISION_*` settings apply again (or no
-         *     decision model, if they're unset).
+         * Delete Decision Model
+         * @description `409` when deleting the default while others exist (pick a new default
+         *     first). Past decisions keep their own record of the model (`info`).
          */
-        delete: operations["reset_decision_model_llm_decision_model_delete"];
+        delete: operations["delete_decision_model_llm_decision_models__decision_model_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1379,37 +1409,36 @@ export interface components {
              */
             created_at: string;
         };
-        /** DecisionModelChoice */
-        DecisionModelChoice: {
+        /** DecisionModelCreate */
+        DecisionModelCreate: {
             /** Provider */
             provider: string;
             /** Model */
             model: string;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
         };
         /**
-         * DecisionModelStatus
-         * @description The deployment's decision model (not part of the `LlmModel` registry
-         *     -- see grading/decision.py), which decides every graded answer's final
-         *     level. `source`: `"saved"` (chosen in the UI), `"environment"` (the
-         *     `DECISION_*` settings, used while nothing is saved) or `None`.
-         *     `environment_provider`/`environment_model` are what removing the saved
-         *     choice falls back to.
+         * DecisionModelView
+         * @description A registered decision model (see `DecisionModel`) and whether its
+         *     provider is usable here.
          */
-        DecisionModelStatus: {
+        DecisionModelView: {
+            /** Id */
+            id: number;
             /** Provider */
-            provider: string | null;
+            provider: string;
             /** Model */
-            model: string | null;
-            /** Source */
-            source?: ("saved" | "environment") | null;
+            model: string;
+            /** Is Default */
+            is_default: boolean;
             /** Available */
             available: boolean;
             /** Unavailable Reason */
             unavailable_reason?: string | null;
-            /** Environment Provider */
-            environment_provider?: string | null;
-            /** Environment Model */
-            environment_model?: string | null;
         };
         /**
          * DocumentImage
@@ -2794,6 +2823,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path: {
@@ -2868,6 +2899,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -3133,7 +3166,10 @@ export interface operations {
     };
     reevaluate_grading_decision_submissions__submission_id__answers__question_id__decision_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
+            };
             header?: never;
             path: {
                 submission_id: number;
@@ -3396,6 +3432,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -3468,6 +3506,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path: {
@@ -3565,6 +3605,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path: {
@@ -3669,6 +3711,8 @@ export interface operations {
             query?: {
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -3799,6 +3843,8 @@ export interface operations {
                 question_id?: string | null;
                 /** @description LLM model to grade with; defaults to the default model */
                 model_id?: number | null;
+                /** @description Decision model that picks each level; defaults to the default decision model */
+                decision_model_id?: number | null;
             };
             header?: never;
             path: {
@@ -4001,7 +4047,7 @@ export interface operations {
             };
         };
     };
-    get_decision_model_status_llm_decision_model_get: {
+    list_decision_models_llm_decision_models_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4016,12 +4062,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DecisionModelStatus"];
+                    "application/json": components["schemas"]["DecisionModelView"][];
                 };
             };
         };
     };
-    set_decision_model_llm_decision_model_put: {
+    create_decision_model_llm_decision_models_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -4030,17 +4076,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DecisionModelChoice"];
+                "application/json": components["schemas"]["DecisionModelCreate"];
             };
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DecisionModelStatus"];
+                    "application/json": components["schemas"]["DecisionModelView"];
                 };
             };
             /** @description Validation Error */
@@ -4054,11 +4100,13 @@ export interface operations {
             };
         };
     };
-    reset_decision_model_llm_decision_model_delete: {
+    set_default_decision_model_llm_decision_models__decision_model_id__default_put: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                decision_model_id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4069,7 +4117,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DecisionModelStatus"];
+                    "application/json": components["schemas"]["DecisionModelView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_decision_model_llm_decision_models__decision_model_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_model_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

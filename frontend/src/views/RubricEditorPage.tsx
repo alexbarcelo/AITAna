@@ -2,9 +2,9 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { errorMessage, useRubric } from '../api/hooks'
+import { DetailPage, PageError } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RubricForm from '../components/RubricForm'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseId } from '../lib/ids'
 
@@ -16,15 +16,10 @@ export default function RubricEditorPage() {
   const { data: rubric, isLoading, error } = useRubric(rubricId)
 
   if (rubricId && isLoading) return <Skeleton className="h-40 w-full" />
-  if (rubricId && (error || !rubric))
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{errorMessage(error, 'Failed to load this rubric.')}</AlertDescription>
-      </Alert>
-    )
+  if (rubricId && (error || !rubric)) return <PageError message={errorMessage(error, 'Failed to load this rubric.')} />
 
   return (
-    <div className="space-y-6">
+    <DetailPage>
       <PageHeader
         breadcrumbs={[
           { label: 'Rubrics', href: '/rubrics' },
@@ -44,6 +39,6 @@ export default function RubricEditorPage() {
         onDone={(saved) => router.push(`/rubrics/${saved.id}`)}
         onCancel={() => router.push(rubric ? `/rubrics/${rubric.id}` : '/rubrics')}
       />
-    </div>
+    </DetailPage>
   )
 }

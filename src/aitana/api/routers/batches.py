@@ -28,7 +28,7 @@ from ...db.session import get_session
 from ...grading.extraction import FORMAT_FILE_INFO
 from ..feedback_export import course_name, load_answer_images, render_feedback_html
 from ..schemas import BatchOut, SubmissionOut
-from .llm import MODEL_ID_QUERY, require_llm_model
+from .llm import DECISION_MODEL_ID_QUERY, MODEL_ID_QUERY, check_decision_model, require_llm_model
 from .submissions import (
     delete_submissions,
     enqueue_initial_processing,
@@ -184,6 +184,7 @@ async def create_batch(
     llm_segmentation: bool = Form(True),
     match_students: bool = Form(True),
     model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
 ) -> BatchUploadResult:
     """`llm_segmentation`: see `create_submission` (generic documents only).
@@ -195,6 +196,7 @@ async def create_batch(
     verbatim either way, for the feedback zip."""
     rubric = await get_rubric_or_404(session, rubric_id)
     resolved_model_id = await upload_model(session, rubric, model_id, llm_segmentation)
+    await check_decision_model(session, decision_model_id)
     edition = await resolve_edition(session, rubric, edition_id)
 
     raw = await file.read()
@@ -257,7 +259,7 @@ async def create_batch(
     await session.commit()
 
     for submission in submissions:
-        enqueue_initial_processing(submission, rubric, resolved_model_id, llm_segmentation)
+        enqueue_initial_processing(submission, rubric, resolved_model_id, llm_segmentation, decision_model_id)
 
     return BatchUploadResult(
         batch=BatchOut.model_validate(batch),
@@ -338,6 +340,7 @@ async def regrade_batch(
     batch_id: int,
     question_id: str | None = None,
     model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
 ) -> BatchRegradeResult:
     """Force every submission in this batch back through extraction+grading
@@ -349,12 +352,13 @@ async def regrade_batch(
     With `question_id`, only that question is re-graded (one LLM call per
     submission); every other answer keeps its current grade."""
     llm_model = await require_llm_model(session, model_id)
+    await check_decision_model(session, decision_model_id)
     batch = await _get_batch(session, batch_id, loaded=True)
     if question_id is not None and question_id not in {q.id for q in batch.rubric.questions}:
         raise HTTPException(status_code=422, detail=f"Question {question_id!r} is not in this batch's rubric")
 
     submissions = await _batch_submissions(session, batch_id)
-    await enqueue_regrades(session, submissions, llm_model.id, question_id)
+    await enqueue_regrades(session, submissions, llm_model.id, question_id, decision_model_id)
     return BatchRegradeResult(regraded=len(submissions))
 
 

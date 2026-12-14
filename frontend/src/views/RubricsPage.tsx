@@ -15,6 +15,7 @@ import { FORMAT_FILE_INFO, type Rubric } from '../api/types'
 import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
 import FilterSelect from '../components/FilterSelect'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { Badge } from '@/components/ui/badge'
@@ -121,7 +122,7 @@ export default function RubricsPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         title="Rubrics"
         description="One per lab or exam: the questions, how to grade them, and the grading scale."
@@ -189,6 +190,6 @@ export default function RubricsPage() {
           />
         )}
       />
-    </div>
+    </ListPage>
   )
 }

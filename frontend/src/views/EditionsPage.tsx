@@ -16,6 +16,7 @@ import type { Edition } from '../api/types'
 import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
 import NameSlugDialog from '../components/NameSlugDialog'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { Badge } from '@/components/ui/badge'
@@ -96,7 +97,7 @@ export default function EditionsPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         title="Editions"
         description="A term, e.g. “2026/27” -- global, shared by every course taught that term. Rubrics may pin one; every submission records the one it was handed in under."
@@ -151,6 +152,6 @@ export default function EditionsPage() {
           else createEdition.mutate(values, options)
         }}
       />
-    </div>
+    </ListPage>
   )
 }

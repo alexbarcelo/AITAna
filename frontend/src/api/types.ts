@@ -34,8 +34,8 @@ export function effectiveGeneralFeedback(submission: Submission): string | null 
  * feedback (not the LLM's level, kept as `llm_level`), with a probability
  * per level. `error` = it failed and the grade keeps the LLM's level. */
 export type GradeDecision = components['schemas']['GradeDecision']
-/** `GET /llm/decision-model`: the deployment's decision model (settings). */
-export type DecisionModelStatus = components['schemas']['DecisionModelStatus']
+/** `GET /llm/decision-models`: a registered decision model (like `LlmModel` for grading). */
+export type DecisionModel = components['schemas']['DecisionModelView']
 /** `POST /rubrics/{id}/test-answer`: the final grade plus its decision. */
 export type TestAnswerResult = components['schemas']['TestAnswerResult']
 
@@ -82,11 +82,19 @@ export type GradingScale = GradingLevel[]
  */
 export const FORMAT_FILE_INFO: Record<
   SubmissionFormat,
-  { extension: string; accept: string; label: string; uploadLabel: string; fileLabel: string }
+  { extension: string; extensions: string[]; accept: string; label: string; uploadLabel: string; fileLabel: string }
 > = {
-  pdf_form: { extension: '.pdf', accept: 'application/pdf', label: 'PDF form', uploadLabel: 'PDF', fileLabel: 'PDF' },
+  pdf_form: {
+    extension: '.pdf',
+    extensions: ['.pdf'],
+    accept: 'application/pdf',
+    label: 'PDF form',
+    uploadLabel: 'PDF',
+    fileLabel: 'PDF',
+  },
   notebook: {
     extension: '.ipynb',
+    extensions: ['.ipynb'],
     accept: '.ipynb,application/x-ipynb+json',
     label: 'Jupyter notebook (.ipynb)',
     uploadLabel: 'Jupyter notebook (.ipynb)',
@@ -94,6 +102,7 @@ export const FORMAT_FILE_INFO: Record<
   },
   generic_document: {
     extension: '.pdf',
+    extensions: ['.pdf', '.docx', '.md', '.txt'],
     accept:
       '.pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.md,text/markdown,.txt,text/plain',
     label: 'Generic document',

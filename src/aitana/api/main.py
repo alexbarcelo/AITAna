@@ -18,6 +18,7 @@ async def lifespan(app: FastAPI):
     init_engine()
     async for session in get_session():
         await llm.seed_llm_models_from_env(session)
+        await llm.seed_decision_models_from_env(session)
     ensure_bucket()
     yield
     await dispose_engine()

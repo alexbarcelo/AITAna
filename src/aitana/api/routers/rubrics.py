@@ -16,7 +16,13 @@ from ...grading.llm import get_chat_model
 from ...grading.models import Grade, GradeDecision, SubmissionFormat
 from ...slugify import slugify
 from ..schemas import RubricIn, RubricOut
-from .llm import MODEL_ID_QUERY, load_decision_setup, require_llm_model
+from .llm import (
+    DECISION_MODEL_ID_QUERY,
+    MODEL_ID_QUERY,
+    check_decision_model,
+    load_decision_setup,
+    require_llm_model,
+)
 
 router = APIRouter(prefix="/rubrics", tags=["rubrics"])
 
@@ -337,6 +343,7 @@ async def test_rubric_answer(
     rubric_id: int,
     payload: TestAnswerRequest,
     model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
 ) -> TestAnswerResult:
     """Grade one free-typed answer against a single question of this rubric,
@@ -351,6 +358,7 @@ async def test_rubric_answer(
         raise HTTPException(status_code=404, detail=f"Question {payload.question_id!r} not found in this rubric")
 
     llm_model = await require_llm_model(session, model_id)
+    await check_decision_model(session, decision_model_id)
     try:
         chat_model = get_chat_model(llm_model.provider, llm_model.model, reasoning_effort=llm_model.reasoning_effort)
         # A single quick "try it" call, awaited right here (grade_answer is
@@ -364,7 +372,7 @@ async def test_rubric_answer(
         return TestAnswerResult(**llm_grade.model_dump())
     # Same two steps as real grading: the decision model picks the level
     # from the LLM's feedback (never fails the request, see decide_level).
-    setup = await load_decision_setup(session)
+    setup = await load_decision_setup(session, decision_model_id)
     decision = await setup.decide(
         question, payload.answer, llm_grade, rubric.grading_scale, rubric_context=rubric.context
     )

@@ -15,7 +15,9 @@
     "@fontsource-variable/roboto": "^5.3.1",
     "@fontsource-variable/roboto-mono": "^5.3.1",
     "@fontsource/montserrat": "^5.3.1",
+    "@hookform/resolvers": "^7.0.16",
     "@tanstack/react-query": "^5.102.8",
+    "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -26,9 +28,12 @@
     "radix-ui": "^1.8.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "react-dropzone": "^20.2.2",
+    "react-hook-form": "^7.93.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
-    "undici": "^8.14.1"
+    "undici": "^8.14.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

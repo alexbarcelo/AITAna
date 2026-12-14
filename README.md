@@ -339,8 +339,9 @@ after overriding some of them) without re-grading anything else. Without
 
 **The level is decided in a second step.** Once the LLM has written its
 feedback, a "System One" decision model (an OpenRouter decision model or
-Gemini's, chosen in **Settings > Models**; until one is chosen there,
-`DECISION_PROVIDER`/`DECISION_MODEL` from `.env` apply, see `.env.example`) reads the question material, the student's
+Gemini's; register as many as you like in **Settings > Models**, one is the
+default and each browser can pick its own; `DECISION_PROVIDER`/`DECISION_MODEL`
+from `.env` register the first default, see `.env.example`) reads the question material, the student's
 answer and that feedback -- but not the LLM's proposed level, and no
 images -- and picks one of the rubric's levels, with a probability for each.
 That pick is the answer's level; the LLM's proposal is kept for reference.

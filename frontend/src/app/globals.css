@@ -5,41 +5,43 @@
 
 /*
  * Theme tokens (shadcn/ui names). Brand palette:
- *   navy      #0A2A4F  text, titles, sidebar, dark surfaces
+ *   navy      #0A2A4F  sidebar, titles on light backgrounds
  *   blue      #0076CF  accent / primary on light backgrounds (4.67:1 on white)
- *   soft blue #66ADE2  accent on dark backgrounds (5.9:1 on navy; never the blue there)
+ *   soft blue #66ADE2  accent on dark backgrounds (never the darker blue there)
  *   edge navy #8494A7  graphics and borders only -- never text (3.1:1)
- * Tints are a color at some opacity over white (or over navy in dark mode),
- * so every neutral stays in the navy hue. Status colors (success/warning)
- * and destructive are the only other hues.
+ * Brand colour is for the sidebar, titles (Montserrat) and accents (primary
+ * buttons, links, focus rings). Everything else -- page, cards, popovers,
+ * muted areas, borders -- is neutral gray, so colour stays rare in the main
+ * area. Status colors (success/warning) and destructive are the only other hues.
  */
 :root {
   --radius: 0.5rem;
 
   --background: #ffffff;
-  --foreground: #0a2a4f;
+  --foreground: #171717;
   --card: #ffffff;
-  --card-foreground: #0a2a4f;
+  --card-foreground: #171717;
   --popover: #ffffff;
-  --popover-foreground: #0a2a4f;
+  --popover-foreground: #171717;
   --primary: #0076cf;
   --primary-foreground: #ffffff;
-  --secondary: #f0f2f4;
-  --secondary-foreground: #0a2a4f;
-  --muted: #f5f7f8;
-  --muted-foreground: #546a84;
-  --accent: #ebf4fb;
-  --accent-foreground: #0a2a4f;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #171717;
+  --muted: #f7f7f8;
+  --muted-foreground: #5c5c66;
+  --accent: #f1f1f3;
+  --accent-foreground: #171717;
   --destructive: #c62828;
   --destructive-foreground: #ffffff;
   --success: #1e7a46;
   --success-soft: #e3f3ea;
   --warning: #9a5b00;
   --warning-soft: #fdf1dc;
-  --border: #dde1e6;
-  --input: #cfd5dc;
+  --border: #e4e4e7;
+  --input: #d4d4d8;
   --ring: #0076cf;
   --link: #0076cf;
+  --title: #0a2a4f;
 
   --chart-1: #0076cf;
   --chart-2: #0a2a4f;
@@ -58,33 +60,34 @@
 }
 
 .dark {
-  --background: #061a31;
-  --foreground: #eef3f8;
-  --card: #0a2a4f;
-  --card-foreground: #eef3f8;
-  --popover: #0a2a4f;
-  --popover-foreground: #eef3f8;
+  --background: #121212;
+  --foreground: #ededed;
+  --card: #1a1a1a;
+  --card-foreground: #ededed;
+  --popover: #1a1a1a;
+  --popover-foreground: #ededed;
   --primary: #66ade2;
   --primary-foreground: #0a2a4f;
-  --secondary: #163758;
-  --secondary-foreground: #eef3f8;
-  --muted: #10304f;
-  --muted-foreground: #a9b8c9;
-  --accent: #153a61;
-  --accent-foreground: #eef3f8;
+  --secondary: #262626;
+  --secondary-foreground: #ededed;
+  --muted: #1f1f1f;
+  --muted-foreground: #a3a3a3;
+  --accent: #2a2a2a;
+  --accent-foreground: #ededed;
   --destructive: #f07878;
   --destructive-foreground: #0a2a4f;
   --success: #6fd29b;
   --success-soft: #123f3a;
   --warning: #f2b860;
   --warning-soft: #3a3326;
-  --border: #2c4868;
-  --input: #35526f;
+  --border: #2e2e2e;
+  --input: #3a3a3a;
   --ring: #66ade2;
   --link: #66ade2;
+  --title: #66ade2;
 
   --chart-1: #66ade2;
-  --chart-2: #eef3f8;
+  --chart-2: #ededed;
   --chart-3: #0076cf;
   --chart-4: #8494a7;
   --chart-5: #86b6ef;
@@ -133,6 +136,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-link: var(--link);
+  --color-title: var(--title);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -158,7 +162,7 @@
   /* First-level titles: Montserrat Bold. Everything else stays Roboto. */
   h1,
   h2 {
-    @apply font-heading font-bold tracking-tight;
+    @apply font-heading text-title font-bold tracking-tight;
   }
   code,
   pre,

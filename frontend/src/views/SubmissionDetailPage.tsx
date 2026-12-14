@@ -20,6 +20,7 @@ import AnswerImages from '../components/AnswerImages'
 import GeneralFeedbackEditor from '../components/GeneralFeedbackEditor'
 import GradeBadge from '../components/GradeBadge'
 import { GradingInfoTooltip, SubmissionGradingInfoTooltip } from '../components/GradingInfo'
+import { DetailPage, PageError } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import QuestionDetails from '../components/QuestionDetails'
 import { ScoreBreakdownButton, ScoreSummary } from '../components/ScoreBreakdown'
@@ -42,12 +43,7 @@ export default function SubmissionDetailPage() {
   const router = useRouter()
 
   if (isLoading) return <Skeleton className="h-40 w-full" />
-  if (error || !submission)
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{errorMessage(error, 'Failed to load this submission.')}</AlertDescription>
-      </Alert>
-    )
+  if (error || !submission) return <PageError message={errorMessage(error, 'Failed to load this submission.')} />
 
   const questionsById = new Map(submission.rubric.questions.map((q) => [q.id, q]))
   const inProgress = IN_PROGRESS_STATUSES.includes(submission.status)
@@ -58,7 +54,7 @@ export default function SubmissionDetailPage() {
   const backTo = submission.batch_id ? `/?batch_id=${submission.batch_id}` : '/'
 
   return (
-    <div className="space-y-6">
+    <DetailPage>
       <PageHeader
         breadcrumbs={[
           { label: 'Submissions', href: '/' },
@@ -194,7 +190,7 @@ export default function SubmissionDetailPage() {
           <p className="text-muted-foreground">No answers extracted yet.</p>
         )}
       </div>
-    </div>
+    </DetailPage>
   )
 }
 

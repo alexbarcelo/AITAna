@@ -3,11 +3,38 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import {
+  createSortedRowModel,
+  rowSortingFeature,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type RowData,
+  type SortFn,
+  type SortingState,
+} from '@tanstack/react-table'
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+
+/** Numbers numerically, everything else as natural-order text (`item2` < `item10`). */
+const mixedSort: SortFn<any, any> = (a, b, id) => {
+  const va = a.getValue<string | number | null>(id)
+  const vb = b.getValue<string | number | null>(id)
+  return typeof va === 'number' && typeof vb === 'number'
+    ? va - vb
+    : String(va ?? '').localeCompare(String(vb ?? ''), undefined, { numeric: true })
+}
+
+// Sorting is the only table feature in use; search is a plain pre-filter of
+// the rows (it matches on `search.text`, a domain string, not on cell values).
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { mixed: mixedSort },
+})
 
 export interface Column<T> {
   id: string
@@ -34,7 +61,7 @@ export interface Column<T> {
  * Clicks on anything interactive inside a row (links, buttons, menus) keep
  * their own behaviour and never trigger the row navigation.
  */
-export default function DataTable<T>({
+export default function DataTable<T extends RowData>({
   rows,
   columns,
   rowKey,
@@ -66,37 +93,39 @@ export default function DataTable<T>({
 }) {
   const router = useRouter()
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(
-    initialSort ? { id: initialSort.id, desc: Boolean(initialSort.desc) } : null,
+  const [sorting, setSorting] = useState<SortingState>(
+    initialSort ? [{ id: initialSort.id, desc: Boolean(initialSort.desc) }] : [],
   )
   const visibleColumns = columns.filter((c) => !c.hidden)
 
-  const shown = useMemo(() => {
-    let result = rows ?? []
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (q && search) result = result.filter((row) => search.text(row).toLowerCase().includes(q))
-    const column = sort && columns.find((c) => c.id === sort.id)
-    if (sort && column?.sortValue) {
-      const value = column.sortValue
-      result = [...result].sort((a, b) => {
-        const va = value(a)
-        const vb = value(b)
-        if (va == null && vb == null) return 0
-        if (va == null) return 1
-        if (vb == null) return -1
-        const cmp =
-          typeof va === 'number' && typeof vb === 'number'
-            ? va - vb
-            : String(va).localeCompare(String(vb), undefined, { numeric: true })
-        return sort.desc ? -cmp : cmp
-      })
-    }
-    return result
-  }, [rows, query, search, sort, columns])
+    if (!rows || !q || !search) return rows ?? []
+    return rows.filter((row) => search.text(row).toLowerCase().includes(q))
+  }, [rows, query, search])
 
-  function toggleSort(id: string) {
-    setSort((current) => (current?.id !== id ? { id, desc: false } : current.desc ? null : { id, desc: true }))
-  }
+  // Our `Column` is a thin description; TanStack Table does the sorting.
+  const columnDefs = useMemo<ColumnDef<typeof features, T>[]>(
+    () =>
+      columns.map((c) => ({
+        id: c.id,
+        accessorFn: c.sortValue ?? (() => null),
+        enableSorting: Boolean(c.sortValue),
+        sortUndefined: 'last',
+        sortDescFirst: false,
+        sortFn: 'mixed',
+      })),
+    [columns],
+  )
+  const table = useTable({
+    features,
+    columns: columnDefs,
+    data: filtered,
+    state: { sorting },
+    onSortingChange: setSorting,
+  })
+  const shownRows = table.getRowModel().rows
+  const sortOf = (id: string) => table.getColumn(id)?.getIsSorted() || false
 
   function handleRowClick(e: MouseEvent<HTMLTableRowElement>, href: string | undefined) {
     if (!href) return
@@ -141,12 +170,12 @@ export default function DataTable<T>({
                   {column.sortValue ? (
                     <button
                       type="button"
-                      onClick={() => toggleSort(column.id)}
+                      onClick={() => table.getColumn(column.id)?.toggleSorting(undefined, false)}
                       className="-ml-1 inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-foreground"
                     >
                       {column.header}
-                      {sort?.id === column.id ? (
-                        sort.desc ? (
+                      {sortOf(column.id) ? (
+                        sortOf(column.id) === 'desc' ? (
                           <ArrowDown className="size-3.5" />
                         ) : (
                           <ArrowUp className="size-3.5" />
@@ -182,14 +211,14 @@ export default function DataTable<T>({
                 </TableCell>
               </TableRow>
             ) : null}
-            {rows && shown.length === 0 && (
+            {rows && shownRows.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={colSpan} className="py-10 text-center text-muted-foreground">
                   {query ? 'Nothing matches this search.' : (empty ?? 'Nothing here yet.')}
                 </TableCell>
               </TableRow>
             )}
-            {shown.map((row) => {
+            {shownRows.map(({ original: row }) => {
               const href = rowHref?.(row)
               return (
                 <TableRow

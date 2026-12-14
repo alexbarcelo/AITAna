@@ -39,11 +39,12 @@ from sqlalchemy.orm.exc import StaleDataError
 from .. import storage
 from ..db import (
     AnsweredQuestion,
+    DecisionModelNotFound,
     GradingTrace,
     SegmentationSource,
     Submission,
     SubmissionStatus,
-    resolve_decision_config,
+    resolve_decision_model,
     resolve_llm_model,
 )
 from ..db.session import task_session
@@ -136,27 +137,39 @@ async def _load_submission(session: AsyncSession, submission_id: int) -> Submiss
 
 
 @celery_app.task(name="aitana.grade_submission")
-def grade_submission(submission_id: int, only_question_id: str | None = None, model_id: int | None = None) -> None:
-    _run_async(_run_grade_submission(submission_id, only_question_id, model_id))
+def grade_submission(
+    submission_id: int,
+    only_question_id: str | None = None,
+    model_id: int | None = None,
+    decision_model_id: int | None = None,
+) -> None:
+    _run_async(_run_grade_submission(submission_id, only_question_id, model_id, decision_model_id))
 
 
-async def _run_grade_submission(submission_id: int, only_question_id: str | None, model_id: int | None) -> None:
+async def _run_grade_submission(
+    submission_id: int, only_question_id: str | None, model_id: int | None, decision_model_id: int | None
+) -> None:
     async with task_session() as session:
         try:
-            await _grade_submission(session, submission_id, only_question_id, model_id)
+            await _grade_submission(session, submission_id, only_question_id, model_id, decision_model_id)
         except SubmissionGone:
             logger.warning("Submission %s was deleted while being processed", submission_id)
 
 
 async def _grade_submission(
-    session: AsyncSession, submission_id: int, only_question_id: str | None = None, model_id: int | None = None
+    session: AsyncSession,
+    submission_id: int,
+    only_question_id: str | None = None,
+    model_id: int | None = None,
+    decision_model_id: int | None = None,
 ) -> None:
     """`only_question_id` re-grades just that question: every other answer
     keeps its previous LLM grade (see `_rebuild_answers`) and is not sent to
     the LLM again -- for re-running one question after a rubric tweak.
 
     `model_id` is the `LlmModel` to grade with (the API always resolves and
-    passes one); `None` falls back to the current default."""
+    passes one); `None` falls back to the current default. Likewise
+    `decision_model_id` is the `DecisionModel` (`None` = the default, if any)."""
     submission = await _load_submission(session, submission_id)
     if submission is None:
         return
@@ -207,7 +220,7 @@ async def _grade_submission(
             only_question_id=only_question_id,
             images=extracted.images,
             rubric_context=rubric.context,
-            decision=await decision_setup(session),
+            decision=await decision_setup(session, decision_model_id),
         )
         if failed := [a.question_id for a in submission.answers if a.error is not None]:
             # Every other question is graded and kept; a regrade of just
@@ -455,13 +468,19 @@ def _extract_segmented_submission(submission: Submission) -> ExtractionResult:
     return extract_segmented(markdown, segments, questions, images)
 
 
-async def decision_setup(session: AsyncSession) -> DecisionSetup:
-    """The decision model chosen in the UI (`DecisionModelSetting`), else the
-    `DECISION_*` settings -- read when the grading run starts."""
-    settings = get_settings()
-    config = await resolve_decision_config(session, settings.decision_provider, settings.decision_model)
+async def decision_setup(session: AsyncSession, decision_model_id: int | None = None) -> DecisionSetup:
+    """The decision model to use (`DecisionModel`: the one named, else the
+    default), read when the grading run starts. Never raises: a model deleted
+    since it was asked for, or no default at all, just makes every decision
+    record why."""
+    try:
+        model = await resolve_decision_model(session, decision_model_id)
+    except DecisionModelNotFound as exc:
+        return DecisionSetup(provider="", model_name="", error=str(exc))
+    if model is None:
+        return DecisionSetup(provider="", model_name="", error="No decision model is configured")
     return DecisionSetup.from_config(
-        config.provider, config.model, settings.decision_timeout, configured_from=config.source
+        model.provider, model.model, get_settings().decision_timeout, configured_from="registry"
     )
 
 

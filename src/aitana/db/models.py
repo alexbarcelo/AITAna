@@ -380,24 +380,24 @@ class LlmModel(Base):
 GLOBAL_USER_KEY = "global"
 
 
-class DecisionModelSetting(Base):
-    """The decision model chosen from the UI (Settings > Models): one row per
-    deployment at most (`scope` is unique, always `DEPLOYMENT_SCOPE` for
-    now). No row = fall back to the `DECISION_PROVIDER`/`DECISION_MODEL`
-    settings. Like `LlmModel`, no credentials: keys stay in the
-    environment."""
+class DecisionModel(Base):
+    """A decision model registered from the UI (Settings > Models), like
+    `LlmModel` for grading: a provider plus its identifier for the model, no
+    credentials (keys stay in the environment). Not an `LlmModel` -- these
+    aren't chat models (see grading/decision.py). At most one row has
+    `is_default` (partial unique index)."""
 
-    __tablename__ = "decision_model_settings"
+    __tablename__ = "decision_models"
+    __table_args__ = (
+        UniqueConstraint("provider", "model", name="uq_decision_models_provider_model"),
+        Index("uq_decision_models_single_default", "is_default", unique=True, postgresql_where=text("is_default")),
+    )
 
     id: Mapped[int] = _pk()
-    scope: Mapped[str] = mapped_column(String(32), unique=True)
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(Text)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-# The decision model is deployment-wide (not a per-user preference).
-DEPLOYMENT_SCOPE = "deployment"
+    is_default: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = _created_at()
 
 
 class FavoriteLlmModel(Base):
@@ -428,8 +428,7 @@ __all__ = [
     "Course",
     "Edition",
     "FavoriteLlmModel",
-    "DEPLOYMENT_SCOPE",
-    "DecisionModelSetting",
+    "DecisionModel",
     "GLOBAL_USER_KEY",
     "GradingTrace",
     "LlmModel",

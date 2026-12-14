@@ -1,7 +1,12 @@
 'use client'
 
+import FileDropzone from '../components/form/FileDropzone'
+import FormField from '../components/form/FormField'
 import { FileStack, FileUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { z } from 'zod'
 import { toast } from 'sonner'
 import {
   errorMessage,
@@ -15,6 +20,7 @@ import { STUDENT_IMPORT_FORMAT_HINTS, STUDENT_IMPORT_FORMAT_LABELS } from '../ap
 import type { Student, StudentImportFormat } from '../api/types'
 import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { Button } from '@/components/ui/button'
@@ -27,7 +33,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const IMPORT_FORMAT_OPTIONS = Object.keys(STUDENT_IMPORT_FORMAT_LABELS) as StudentImportFormat[]
@@ -80,7 +85,7 @@ export default function StudentsPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         title="Students"
         description="The roster submissions are attributed to. Import a whole roster export, or add students one by one."
@@ -134,21 +139,33 @@ export default function StudentsPage() {
           {importOpen && <ImportForm onDone={() => setImportOpen(false)} />}
         </DialogContent>
       </Dialog>
-    </div>
+    </ListPage>
   )
 }
+
+const studentSchema = z.object({
+  student_id: z.string().trim().min(1, 'Enter the student ID.'),
+  name: z.string().trim().min(1, 'Enter a name.'),
+  email: z.union([z.literal(''), z.email('Enter a valid email.')]),
+  username: z.string(),
+})
+type StudentValues = z.infer<typeof studentSchema>
 
 function StudentForm({ student, onDone }: { student?: Student; onDone: () => void }) {
   const createStudent = useCreateStudent()
   const updateStudent = useUpdateStudent()
-  const [studentId, setStudentId] = useState(student?.student_id ?? '')
-  const [name, setName] = useState(student?.name ?? '')
-  const [email, setEmail] = useState(student?.email ?? '')
-  const [username, setUsername] = useState(student?.username ?? '')
+  const form = useForm<StudentValues>({
+    resolver: zodResolver(studentSchema),
+    defaultValues: {
+      student_id: student?.student_id ?? '',
+      name: student?.name ?? '',
+      email: student?.email ?? '',
+      username: student?.username ?? '',
+    },
+  })
   const pending = createStudent.isPending || updateStudent.isPending
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  function onSubmit(v: StudentValues) {
     const options = {
       onSuccess: () => {
         toast.success(student ? 'Student saved.' : 'Student added.')
@@ -160,23 +177,23 @@ function StudentForm({ student, onDone }: { student?: Student; onDone: () => voi
       updateStudent.mutate(
         {
           id: student.id,
-          student_id: studentId.trim(),
-          name: name.trim(),
-          email: email.trim() || null,
-          username: username.trim() || null,
+          student_id: v.student_id.trim(),
+          name: v.name.trim(),
+          email: v.email.trim() || null,
+          username: v.username.trim() || null,
         },
         options,
       )
     } else {
       createStudent.mutate(
-        { student_id: studentId.trim(), name: name.trim(), email: email.trim() || undefined },
+        { student_id: v.student_id.trim(), name: v.name.trim(), email: v.email.trim() || undefined },
         options,
       )
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <DialogHeader>
         <DialogTitle>{student ? 'Edit student' : 'New student'}</DialogTitle>
         <DialogDescription>
@@ -184,37 +201,26 @@ function StudentForm({ student, onDone }: { student?: Student; onDone: () => voi
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="student-id">Student ID</Label>
-          <Input
-            id="student-id"
-            required
-            autoFocus
-            value={studentId}
-            onChange={(e) => setStudentId(e.target.value)}
-            className="font-mono"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="student-name">Name</Label>
-          <Input id="student-name" required value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="student-email">Email</Label>
-          <Input id="student-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
+        <FormField control={form.control} name="student_id" label="Student ID">
+          {({ field, id }) => <Input id={id} autoFocus className="font-mono" {...field} />}
+        </FormField>
+        <FormField control={form.control} name="name" label="Name">
+          {({ field, id }) => <Input id={id} {...field} />}
+        </FormField>
+        <FormField control={form.control} name="email" label="Email">
+          {({ field, id }) => <Input id={id} type="email" {...field} />}
+        </FormField>
         {student && (
-          <div className="space-y-2">
-            <Label htmlFor="student-username">Username</Label>
-            <Input id="student-username" value={username} onChange={(e) => setUsername(e.target.value)} />
-          </div>
+          <FormField control={form.control} name="username" label="Username">
+            {({ field, id }) => <Input id={id} {...field} />}
+          </FormField>
         )}
       </div>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={pending || !studentId.trim() || !name.trim()}>
+        <Button type="submit" disabled={pending}>
           {pending ? 'Saving...' : student ? 'Save' : 'Add student'}
         </Button>
       </DialogFooter>
@@ -222,16 +228,24 @@ function StudentForm({ student, onDone }: { student?: Student; onDone: () => voi
   )
 }
 
+const importSchema = z.object({
+  format: z.enum(['atenea', 'learnsql']),
+  file: z.instanceof(File, { message: 'Choose the roster file.' }).nullable(),
+})
+type ImportValues = z.infer<typeof importSchema>
+
 function ImportForm({ onDone }: { onDone: () => void }) {
   const importStudents = useImportStudents()
-  const [file, setFile] = useState<File | null>(null)
-  const [format, setFormat] = useState<StudentImportFormat>(IMPORT_FORMAT_OPTIONS[0])
+  const form = useForm<ImportValues>({
+    resolver: zodResolver(importSchema.refine((v) => v.file, { path: ['file'], message: 'Choose the roster file.' })),
+    defaultValues: { format: IMPORT_FORMAT_OPTIONS[0], file: null },
+  })
+  const format = useWatch({ control: form.control, name: 'format' })
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!file) return
+  function onSubmit(v: ImportValues) {
+    if (!v.file) return
     importStudents.mutate(
-      { file, format },
+      { file: v.file, format: v.format },
       {
         onSuccess: (result) => {
           toast.success(`Roster imported: ${result.created} created, ${result.updated} updated.`)
@@ -243,7 +257,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <DialogHeader>
         <DialogTitle>Import roster</DialogTitle>
         <DialogDescription>
@@ -251,41 +265,44 @@ function ImportForm({ onDone }: { onDone: () => void }) {
           name/username/email overwritten with the file&apos;s values.
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-2">
-        <Label>Format</Label>
-        <Select value={format} onValueChange={(v) => setFormat(v as StudentImportFormat)}>
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {IMPORT_FORMAT_OPTIONS.map((f) => (
-              <SelectItem key={f} value={f}>
-                {STUDENT_IMPORT_FORMAT_LABELS[f]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">{STUDENT_IMPORT_FORMAT_HINTS[format]}</p>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="roster-file">{format === 'learnsql' ? 'ODS or CSV file' : 'CSV file'}</Label>
-        <Input
-          id="roster-file"
-          required
-          type="file"
-          accept={
-            format === 'learnsql'
-              ? '.ods,.csv,application/vnd.oasis.opendocument.spreadsheet,text/csv'
-              : '.csv,text/csv'
-          }
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        />
-      </div>
+      <FormField control={form.control} name="format" label="Format" hint={STUDENT_IMPORT_FORMAT_HINTS[format]}>
+        {({ field, id }) => (
+          <Select
+            value={field.value}
+            onValueChange={(v) => {
+              field.onChange(v)
+              form.resetField('file', { defaultValue: null })
+            }}
+          >
+            <SelectTrigger id={id} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {IMPORT_FORMAT_OPTIONS.map((f) => (
+                <SelectItem key={f} value={f}>
+                  {STUDENT_IMPORT_FORMAT_LABELS[f]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FormField>
+      <FormField control={form.control} name="file" label={format === 'learnsql' ? 'ODS or CSV file' : 'CSV file'}>
+        {({ field, id }) => (
+          <FileDropzone
+            key={format}
+            id={id}
+            file={field.value}
+            onChange={field.onChange}
+            extensions={format === 'learnsql' ? ['.ods', '.csv'] : ['.csv']}
+          />
+        )}
+      </FormField>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={importStudents.isPending || !file}>
+        <Button type="submit" disabled={importStudents.isPending}>
           {importStudents.isPending ? 'Importing...' : 'Import'}
         </Button>
       </DialogFooter>

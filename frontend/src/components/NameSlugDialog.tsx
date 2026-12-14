@@ -1,6 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useForm } from 'react-hook-form'
+import { z } from 'zod'
+import FormField from './form/FormField'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -11,7 +14,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+
+const schema = z.object({ name: z.string().trim().min(1, 'Enter a name.'), slug: z.string() })
+type Values = z.infer<typeof schema>
 
 /**
  * Create / edit dialog for the two `{name, slug}` records -- courses and
@@ -78,49 +83,36 @@ function NameSlugForm({
   onCancel: () => void
   onSubmit: (values: { name: string; slug?: string }) => void
 }) {
-  const [name, setName] = useState(initial?.name ?? '')
-  const [slug, setSlug] = useState(initial?.slug ?? '')
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { name: initial?.name ?? '', slug: initial?.slug ?? '' },
+  })
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        onSubmit({ name: name.trim(), slug: slug.trim() || undefined })
-      }}
+      noValidate
+      onSubmit={form.handleSubmit((v) => onSubmit({ name: v.name.trim(), slug: v.slug.trim() || undefined }))}
     >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         {description && <DialogDescription>{description}</DialogDescription>}
       </DialogHeader>
-      <div className="space-y-2">
-        <Label htmlFor="record-name">Name</Label>
-        <Input
-          id="record-name"
-          required
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={namePlaceholder}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="record-slug">Slug</Label>
-        <Input
-          id="record-slug"
-          value={slug}
-          onChange={(e) => setSlug(e.target.value)}
-          placeholder="derived from the name"
-          className="font-mono"
-        />
-        <p className="text-xs text-muted-foreground">
-          The identifier rubric YAML files refer to. Leave blank to derive it from the name.
-        </p>
-      </div>
+      <FormField control={form.control} name="name" label="Name">
+        {({ field, id }) => <Input id={id} autoFocus placeholder={namePlaceholder} {...field} />}
+      </FormField>
+      <FormField
+        control={form.control}
+        name="slug"
+        label="Slug"
+        hint="The identifier rubric YAML files refer to. Leave blank to derive it from the name."
+      >
+        {({ field, id }) => <Input id={id} placeholder="derived from the name" className="font-mono" {...field} />}
+      </FormField>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={pending || !name.trim()}>
+        <Button type="submit" disabled={pending}>
           {pending ? 'Saving...' : submitLabel}
         </Button>
       </DialogFooter>

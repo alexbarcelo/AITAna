@@ -28,6 +28,7 @@ import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
 import FilterSelect from '../components/FilterSelect'
 import GradingGrid from '../components/GradingGrid'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { ScoreBreakdownButton } from '../components/ScoreBreakdown'
@@ -183,7 +184,7 @@ export default function SubmissionsPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         breadcrumbs={batch ? [{ label: 'Batches', href: '/batches' }, { label: batch.rubric.title }] : undefined}
         title={
@@ -355,7 +356,7 @@ export default function SubmissionsPage() {
           actions={(s) => <SubmissionActions submission={s} />}
         />
       )}
-    </div>
+    </ListPage>
   )
 }
 

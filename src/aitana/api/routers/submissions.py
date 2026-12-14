@@ -55,7 +55,13 @@ from ..feedback_export import (
     render_general_feedback_csv,
 )
 from ..schemas import SubmissionOut
-from .llm import MODEL_ID_QUERY, decision_model_status, load_decision_setup, require_llm_model
+from .llm import (
+    DECISION_MODEL_ID_QUERY,
+    MODEL_ID_QUERY,
+    check_decision_model,
+    load_decision_setup,
+    require_llm_model,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +77,23 @@ async def get_submission_or_404(session: AsyncSession, submission_id: int, *, lo
     return submission
 
 
-def enqueue_grading(submission: Submission, model_id: int, question_id: str | None = None) -> None:
+def enqueue_grading(
+    submission: Submission, model_id: int, question_id: str | None = None, decision_model_id: int | None = None
+) -> None:
     """`model_id` is always resolved by the caller (`require_llm_model`)
     before enqueueing, so a missing default fails the request, not the job,
     and the job grades with the model that was active when it was asked for."""
-    grade_submission.delay(submission.id, only_question_id=question_id, model_id=model_id)
+    grade_submission.delay(
+        submission.id, only_question_id=question_id, model_id=model_id, decision_model_id=decision_model_id
+    )
 
 
 async def enqueue_regrades(
-    session: AsyncSession, submissions: list[Submission], model_id: int, question_id: str | None = None
+    session: AsyncSession,
+    submissions: list[Submission],
+    model_id: int,
+    question_id: str | None = None,
+    decision_model_id: int | None = None,
 ) -> None:
     """Reset submissions to `pending` and re-enqueue grading -- all of it,
     or only `question_id` (other answers keep their grades, see
@@ -90,11 +104,15 @@ async def enqueue_regrades(
         submission.error = None
     await session.commit()
     for submission in submissions:
-        enqueue_grading(submission, model_id, question_id)
+        enqueue_grading(submission, model_id, question_id, decision_model_id)
 
 
 def enqueue_initial_processing(
-    submission: Submission, rubric: Rubric, model_id: int | None, llm_segmentation: bool
+    submission: Submission,
+    rubric: Rubric,
+    model_id: int | None,
+    llm_segmentation: bool,
+    decision_model_id: int | None = None,
 ) -> None:
     """What happens right after upload: grading, or -- for a generic document
     rubric (`SEGMENTED_FORMATS`) -- conversion plus, if asked, an LLM
@@ -103,7 +121,7 @@ def enqueue_initial_processing(
         prepare_submission.delay(submission.id, segment_model_id=model_id if llm_segmentation else None)
     else:
         assert model_id is not None
-        enqueue_grading(submission, model_id)
+        enqueue_grading(submission, model_id, decision_model_id=decision_model_id)
 
 
 async def upload_model(
@@ -212,6 +230,7 @@ async def create_submission(
     edition_id: int | None = Form(None),
     llm_segmentation: bool = Form(True),
     model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
 ) -> Submission:
     """Either `student_id` (a roster student) or `label` (a labelled
@@ -234,6 +253,7 @@ async def create_submission(
             raise HTTPException(status_code=404, detail="Student not found")
     rubric = await get_rubric_or_404(session, rubric_id)
     resolved_model_id = await upload_model(session, rubric, model_id, llm_segmentation)
+    await check_decision_model(session, decision_model_id)
     edition = await resolve_edition(session, rubric, edition_id)
 
     # The rubric, not the uploader, decides what format its submissions are
@@ -275,7 +295,7 @@ async def create_submission(
     store_original_upload(submission, rubric.format, raw, uploaded_extension)
     await session.commit()
 
-    enqueue_initial_processing(submission, rubric, resolved_model_id, llm_segmentation)
+    enqueue_initial_processing(submission, rubric, resolved_model_id, llm_segmentation, decision_model_id)
     return submission
 
 
@@ -486,7 +506,10 @@ async def clear_manual_grade(
 
 @router.post("/{submission_id}/answers/{question_id}/decision", response_model=SubmissionOut)
 async def reevaluate_grading_decision(
-    submission_id: int, question_id: str, session: AsyncSession = Depends(get_session)
+    submission_id: int,
+    question_id: str,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
+    session: AsyncSession = Depends(get_session),
 ) -> Submission:
     """Re-run only the decision step for one answer (grading/decision.py):
     the decision model picks the level again from the question material, the
@@ -504,9 +527,10 @@ async def reevaluate_grading_decision(
         raise HTTPException(status_code=422, detail="This answer has no LLM grade to decide on -- regrade it first")
     if not answer.student_answer.strip() and not answer.image_count:
         raise HTTPException(status_code=422, detail="Blank answers get the blank level without a decision")
-    status = await decision_model_status(session)
-    if not status.available:
-        raise HTTPException(status_code=422, detail=f"No usable decision model: {status.unavailable_reason}")
+    await check_decision_model(session, decision_model_id)
+    setup = await load_decision_setup(session, decision_model_id)
+    if setup.model is None:
+        raise HTTPException(status_code=422, detail=f"No usable decision model: {setup.error}")
 
     question = next((q for q in submission.rubric.questions if q.id == question_id), None)
     if question is None:
@@ -516,7 +540,6 @@ async def reevaluate_grading_decision(
     llm_grade = Grade(
         level=answer.decision.llm_level if answer.decision else answer.grade.level, feedback=answer.grade.feedback
     )
-    setup = await load_decision_setup(session)
     decision = await setup.decide(
         question,
         answer.student_answer,
@@ -692,12 +715,16 @@ class BulkRegradeResult(BaseModel):
 
 @router.post("/regrade", response_model=BulkRegradeResult, status_code=202)
 async def regrade_submissions(
-    body: BulkRegradeRequest, model_id: int | None = MODEL_ID_QUERY, session: AsyncSession = Depends(get_session)
+    body: BulkRegradeRequest,
+    model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
+    session: AsyncSession = Depends(get_session),
 ) -> BulkRegradeResult:
     """Re-grade an explicit set of submissions (e.g. whatever a filtered list
     shows). With `question_id`, only that question is re-graded; `422` if it
     isn't in every involved rubric."""
     llm_model = await require_llm_model(session, model_id)
+    await check_decision_model(session, decision_model_id)
     submissions = list(
         await session.scalars(
             select(Submission).options(selectinload(Submission.rubric)).where(Submission.id.in_(body.submission_ids))
@@ -709,7 +736,7 @@ async def regrade_submissions(
         raise HTTPException(
             status_code=422, detail=f"Question {body.question_id!r} is not in every submission's rubric"
         )
-    await enqueue_regrades(session, submissions, llm_model.id, body.question_id)
+    await enqueue_regrades(session, submissions, llm_model.id, body.question_id, decision_model_id)
     return BulkRegradeResult(regraded=len(submissions))
 
 
@@ -755,7 +782,10 @@ async def regenerate_general_feedback_bulk(
 
 @router.post("/{submission_id}/regrade", response_model=SubmissionOut, status_code=202)
 async def regrade_submission(
-    submission_id: int, model_id: int | None = MODEL_ID_QUERY, session: AsyncSession = Depends(get_session)
+    submission_id: int,
+    model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
+    session: AsyncSession = Depends(get_session),
 ) -> Submission:
     """Force a submission back through extraction+grading from scratch.
 
@@ -768,8 +798,9 @@ async def regrade_submission(
     carried over by question id (see worker/tasks.py's `_rebuild_answers`).
     """
     llm_model = await require_llm_model(session, model_id)
+    await check_decision_model(session, decision_model_id)
     submission = await get_submission_or_404(session, submission_id)
-    await enqueue_regrades(session, [submission], llm_model.id)
+    await enqueue_regrades(session, [submission], llm_model.id, decision_model_id=decision_model_id)
     return submission
 
 
@@ -848,6 +879,7 @@ async def set_submission_segments(
     submission_id: int,
     body: SegmentsUpdate,
     model_id: int | None = MODEL_ID_QUERY,
+    decision_model_id: int | None = DECISION_MODEL_ID_QUERY,
     session: AsyncSession = Depends(get_session),
 ) -> Submission:
     """Save a professor's segmentation. Without `grade`, the submission is
@@ -864,6 +896,7 @@ async def set_submission_segments(
     if body.grade and (missing := missing_questions(body.segments, [q.id for q in questions])):
         raise HTTPException(status_code=422, detail="No segment decided yet for question(s): " + ", ".join(missing))
     llm_model = await require_llm_model(session, model_id) if body.grade else None
+    await check_decision_model(session, decision_model_id)
 
     now = datetime.now(UTC)
     submission.segments = body.segments
@@ -873,7 +906,7 @@ async def set_submission_segments(
     submission.error = None
     submission.updated_at = now
     if llm_model is not None:
-        await enqueue_regrades(session, [submission], llm_model.id)
+        await enqueue_regrades(session, [submission], llm_model.id, decision_model_id=decision_model_id)
     else:
         await session.commit()
     return submission

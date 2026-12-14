@@ -2,15 +2,11 @@
 (`session.py`) and the small query helpers shared by the API and the
 worker."""
 
-from dataclasses import dataclass
-from typing import Literal
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import (
     BATCH_LOADS,
-    DEPLOYMENT_SCOPE,
     GLOBAL_USER_KEY,
     RUBRIC_LOADS,
     SUBMISSION_LOADS,
@@ -19,7 +15,7 @@ from .models import (
     Batch,
     BatchType,
     Course,
-    DecisionModelSetting,
+    DecisionModel,
     Edition,
     FavoriteLlmModel,
     GradingTrace,
@@ -52,31 +48,21 @@ async def resolve_llm_model(session: AsyncSession, model_id: int | None) -> LlmM
     return model
 
 
-@dataclass(frozen=True)
-class DecisionConfig:
-    """Which decision model grades: `source` says where it came from --
-    `"saved"` (chosen in the UI, `DecisionModelSetting`), `"environment"`
-    (the `DECISION_*` settings), or `None` (neither: no decision model)."""
-
-    provider: str | None
-    model: str | None
-    source: Literal["saved", "environment"] | None
+class DecisionModelNotFound(LookupError):
+    pass
 
 
-async def get_decision_setting(session: AsyncSession) -> DecisionModelSetting | None:
-    return await session.scalar(select(DecisionModelSetting).where(DecisionModelSetting.scope == DEPLOYMENT_SCOPE))
-
-
-async def resolve_decision_config(
-    session: AsyncSession, env_provider: str | None, env_model: str | None
-) -> DecisionConfig:
-    """The saved decision model, else the environment's (passed in by the
-    caller, from its settings)."""
-    if (saved := await get_decision_setting(session)) is not None:
-        return DecisionConfig(saved.provider, saved.model, "saved")
-    if env_provider or env_model:
-        return DecisionConfig(env_provider or None, env_model or None, "environment")
-    return DecisionConfig(None, None, None)
+async def resolve_decision_model(session: AsyncSession, decision_model_id: int | None) -> DecisionModel | None:
+    """The decision model `decision_model_id` names, or the default one when
+    it's `None` -- which may not exist (`None`): grading never needs a
+    decision model, every decision then records why it couldn't be made.
+    Raises `DecisionModelNotFound` for an id that doesn't exist."""
+    if decision_model_id is not None:
+        model = await session.get(DecisionModel, decision_model_id)
+        if model is None:
+            raise DecisionModelNotFound(f"Decision model {decision_model_id} not found")
+        return model
+    return await session.scalar(select(DecisionModel).where(DecisionModel.is_default))
 
 
 async def favorite_model_ids(session: AsyncSession, user_key: str = GLOBAL_USER_KEY) -> set[int]:
@@ -85,12 +71,10 @@ async def favorite_model_ids(session: AsyncSession, user_key: str = GLOBAL_USER_
 
 
 __all__ = [
-    "get_decision_setting",
-    "resolve_decision_config",
+    "DecisionModelNotFound",
+    "resolve_decision_model",
     "BATCH_LOADS",
-    "DEPLOYMENT_SCOPE",
-    "DecisionConfig",
-    "DecisionModelSetting",
+    "DecisionModel",
     "GLOBAL_USER_KEY",
     "RUBRIC_LOADS",
     "SUBMISSION_LOADS",

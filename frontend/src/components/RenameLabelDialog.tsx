@@ -1,8 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import { errorMessage, useSetSubmissionLabel } from '../api/hooks'
+import FormField from './form/FormField'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -13,7 +16,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
 /** Renames a labelled submission's `label` (e.g. a typo in a group name). */
 export default function RenameLabelDialog({
@@ -49,12 +51,13 @@ function RenameForm({
   onDone: () => void
 }) {
   const setLabel = useSetSubmissionLabel()
-  const [label, setLabelText] = useState(currentLabel)
-  const trimmed = label.trim()
+  const form = useForm<{ label: string }>({
+    resolver: zodResolver(z.object({ label: z.string().trim().min(1, 'Enter a label.') })),
+    defaultValues: { label: currentLabel },
+  })
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!trimmed) return
+  function onSubmit({ label }: { label: string }) {
+    const trimmed = label.trim()
     if (trimmed === currentLabel) return onDone()
     setLabel.mutate(
       { submissionId, label: trimmed },
@@ -63,26 +66,19 @@ function RenameForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <DialogHeader>
         <DialogTitle>Rename identifier</DialogTitle>
         <DialogDescription>The label this submission is shown under (e.g. a group name).</DialogDescription>
       </DialogHeader>
-      <div className="space-y-2">
-        <Label htmlFor="submission-label">Label</Label>
-        <Input
-          id="submission-label"
-          autoFocus
-          value={label}
-          onChange={(e) => setLabelText(e.target.value)}
-          placeholder="e.g. Group 3"
-        />
-      </div>
+      <FormField control={form.control} name="label" label="Label">
+        {({ field, id }) => <Input id={id} autoFocus placeholder="e.g. Group 3" {...field} />}
+      </FormField>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!trimmed || setLabel.isPending}>
+        <Button type="submit" disabled={setLabel.isPending}>
           {setLabel.isPending ? 'Saving...' : 'Save'}
         </Button>
       </DialogFooter>

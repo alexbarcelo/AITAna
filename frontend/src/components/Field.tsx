@@ -7,12 +7,15 @@ export default function Field({
   label,
   htmlFor,
   hint,
+  error,
   className,
   children,
 }: {
   label: ReactNode
   htmlFor?: string
   hint?: ReactNode
+  /** Validation message (react-hook-form); replaces the hint while set. */
+  error?: string
   className?: string
   children: ReactNode
 }) {
@@ -20,7 +23,13 @@ export default function Field({
     <div className={cn('space-y-2', className)}>
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : (
+        hint && <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
     </div>
   )
 }

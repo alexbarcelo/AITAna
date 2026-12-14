@@ -242,10 +242,9 @@ def get_chat_model(
 # -- Decision models (grading/decision.py) ----------------------------------
 #
 # A second, independent opinion on each grade from a "System One" decision
-# model (`langchain_core.decisions.BaseDecisionModel`): one per deployment,
-# chosen in the UI (`DecisionModelSetting`) or, failing that, by settings
-# (`DECISION_PROVIDER`/`DECISION_MODEL`); not part of the `LlmModel`
-# registry -- decision models aren't chat models. Same
+# model (`langchain_core.decisions.BaseDecisionModel`): registered in the UI
+# (`DecisionModel`, with a default); not part of the `LlmModel` registry --
+# decision models aren't chat models. Same
 # "package + env var" availability rule as the chat providers above. The
 # OpenRouter one is this project's own adapter (no extra needed); Gemini's
 # comes from `langchain-google-genai` (`aitana[google]`).

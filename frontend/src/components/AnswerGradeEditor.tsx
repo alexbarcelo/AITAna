@@ -1,23 +1,27 @@
 'use client'
 
 import { Pencil, RefreshCw, Scale, Undo2 } from 'lucide-react'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import {
   errorMessage,
   useClearManualGrade,
-  useDecisionModel,
   useReevaluateDecision,
   useRegradeSubmissions,
   useSetManualGrade,
 } from '../api/hooks'
 import { effectiveGrade, type AnsweredQuestion, type GradingScale } from '../api/types'
+import { useActiveModel } from '../lib/activeModel'
 import { prettifyLevel } from '../lib/gradeColor'
 import { findLevel, formatLevelScore, orderedLevels } from '../lib/gradingScale'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import FormField from './form/FormField'
 import GradeBadge from './GradeBadge'
 import GradingDecisionPanel from './GradingDecisionPanel'
 
@@ -45,7 +49,9 @@ export default function AnswerGradeEditor({
   const clear = useClearManualGrade()
   const regrade = useRegradeSubmissions()
   const reevaluate = useReevaluateDecision()
-  const { data: decisionModel } = useDecisionModel()
+  const { decisionModels, activeDecisionModel } = useActiveModel()
+  // Loaded, but none usable (no default / its provider lost its key).
+  const noDecisionModel = decisionModels !== undefined && activeDecisionModel === undefined
   const grade = effectiveGrade(answer)
   // Only an LLM-graded, non-blank answer has a decision to re-run.
   const canDecide = Boolean(answer.grade) && Boolean(answer.student_answer.trim() || answer.image_count)
@@ -122,10 +128,10 @@ export default function AnswerGradeEditor({
                 { onError: onError('Re-evaluation failed.') },
               )
             }
-            disabled={disabled || reevaluate.isPending || decisionModel?.available === false}
+            disabled={disabled || reevaluate.isPending || noDecisionModel}
             title={
-              decisionModel?.available === false
-                ? `No usable decision model: ${decisionModel.unavailable_reason}`
+              noDecisionModel
+                ? 'No usable decision model -- add one in Settings > Models'
                 : "Ask the decision model to pick this answer's level again, from the LLM's existing feedback (no new LLM grading)" +
                   (answer.manual_grade ? '; your manual grade stays in place' : '')
             }
@@ -138,6 +144,9 @@ export default function AnswerGradeEditor({
     </div>
   )
 }
+
+const gradeSchema = z.object({ level: z.string().min(1, 'Pick a level.'), feedback: z.string() })
+type GradeValues = z.infer<typeof gradeSchema>
 
 function EditForm({
   submissionId,
@@ -152,44 +161,48 @@ function EditForm({
 }) {
   const initial = effectiveGrade(answer)
   const levels = orderedLevels(scale)
-  const [level, setLevel] = useState(
-    initial?.level && findLevel(scale, initial.level) ? initial.level : (levels[0]?.id ?? ''),
-  )
-  const [feedback, setFeedback] = useState(initial?.feedback ?? '')
+  const form = useForm<GradeValues>({
+    resolver: zodResolver(gradeSchema),
+    defaultValues: {
+      level: initial?.level && findLevel(scale, initial.level) ? initial.level : (levels[0]?.id ?? ''),
+      feedback: initial?.feedback ?? '',
+    },
+  })
   const save = useSetManualGrade()
 
   return (
     <form
       className="space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault()
+      noValidate
+      onSubmit={form.handleSubmit((grade) =>
         save.mutate(
-          { submissionId, questionId: answer.question_id, grade: { level, feedback } },
+          { submissionId, questionId: answer.question_id, grade },
           { onSuccess: onDone, onError: (err) => toast.error(errorMessage(err, 'Failed to save the grade.')) },
-        )
-      }}
+        ),
+      )}
     >
-      <Select value={level} onValueChange={setLevel}>
-        <SelectTrigger className="w-full" aria-label="Level">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {levels.map((l) => (
-            <SelectItem key={l.id} value={l.id}>
-              <span className="font-medium">{prettifyLevel(l.id)}</span>
-              <span className="text-muted-foreground">
-                ({formatLevelScore(l.score)}) — {l.description}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Textarea
-        value={feedback}
-        onChange={(e) => setFeedback(e.target.value)}
-        rows={4}
-        placeholder="Feedback for the student"
-      />
+      <FormField control={form.control} name="level" label={<span className="sr-only">Level</span>}>
+        {({ field, id }) => (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger id={id} className="w-full" aria-label="Level">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {levels.map((l) => (
+                <SelectItem key={l.id} value={l.id}>
+                  <span className="font-medium">{prettifyLevel(l.id)}</span>
+                  <span className="text-muted-foreground">
+                    ({formatLevelScore(l.score)}) — {l.description}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FormField>
+      <FormField control={form.control} name="feedback" label={<span className="sr-only">Feedback</span>}>
+        {({ field, id }) => <Textarea id={id} rows={4} placeholder="Feedback for the student" {...field} />}
+      </FormField>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel

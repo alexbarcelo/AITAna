@@ -143,9 +143,16 @@ async def client(monkeypatch, db):
     delayed_submission_ids: list[int] = []
     delayed_question_ids: list[str | None] = []
     delayed_model_ids: list[int | None] = []
+    delayed_decision_model_ids: list[int | None] = []
 
-    def fake_delay(submission_id: int, only_question_id: str | None = None, model_id: int | None = None) -> None:
+    def fake_delay(
+        submission_id: int,
+        only_question_id: str | None = None,
+        model_id: int | None = None,
+        decision_model_id: int | None = None,
+    ) -> None:
         delayed_submission_ids.append(submission_id)
+        delayed_decision_model_ids.append(decision_model_id)
         delayed_question_ids.append(only_question_id)
         delayed_model_ids.append(model_id)
 
@@ -193,6 +200,7 @@ async def client(monkeypatch, db):
         ac.delayed_submission_ids = delayed_submission_ids  # type: ignore[attr-defined]
         ac.delayed_question_ids = delayed_question_ids  # type: ignore[attr-defined]
         ac.delayed_model_ids = delayed_model_ids  # type: ignore[attr-defined]
+        ac.delayed_decision_model_ids = delayed_decision_model_ids  # type: ignore[attr-defined]
         ac.default_llm_model_id = default_llm_model.id  # type: ignore[attr-defined]
         ac.fake_objects = fake_objects  # type: ignore[attr-defined]
         ac.delayed_prepares = delayed_prepares  # type: ignore[attr-defined]

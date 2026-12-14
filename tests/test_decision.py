@@ -141,7 +141,7 @@ async def test_unconfigured_setup_records_why_on_every_decision():
 async def test_decision_records_audit_info():
     model = FakeDecisionModel(probabilities={"almost_there": 0.7, "solid": 0.3}, calls=[])
     decision = await decide_level(
-        model, "fake", _question(), "Containers!", LLM_GRADE, DEFAULT_GRADING_SCALE, configured_from="saved"
+        model, "fake", _question(), "Containers!", LLM_GRADE, DEFAULT_GRADING_SCALE, configured_from="registry"
     )
     info = decision.info
     assert info["provider"] == "fake" and info["model"] == "fake/decide-1"
@@ -154,8 +154,8 @@ async def test_decision_records_audit_info():
 
 
 async def test_unusable_setup_still_records_provenance():
-    setup = DecisionSetup.from_config("openrouter", None, configured_from="environment")
+    setup = DecisionSetup.from_config("openrouter", None, configured_from="registry")
     decision = await setup.decide(_question(), "x", LLM_GRADE, DEFAULT_GRADING_SCALE)
-    assert decision.info["configured_in"] == "server settings (DECISION_*)"
+    assert decision.info["configured_in"] == "Settings > Models"
     assert "unavailable" in decision.info["provider_details"]["error"]
     assert "tokens" not in decision.info

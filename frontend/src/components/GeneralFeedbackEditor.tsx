@@ -1,8 +1,11 @@
 'use client'
 
 import { MessageSquareText, Pencil, Sparkles, Undo2 } from 'lucide-react'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import {
   errorMessage,
   useClearManualGeneralFeedback,
@@ -15,6 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import FormField from './form/FormField'
 import { GradingDetailsTooltip } from './GradingInfo'
 
 /**
@@ -141,35 +145,37 @@ export default function GeneralFeedbackEditor({ submission, disabled }: { submis
   )
 }
 
+const feedbackSchema = z.object({ feedback: z.string().trim().min(1, 'Write some feedback.') })
+
 function EditForm({ submissionId, initial, onDone }: { submissionId: number; initial: string; onDone: () => void }) {
-  const [feedback, setFeedback] = useState(initial)
   const save = useSetManualGeneralFeedback()
+  const form = useForm<{ feedback: string }>({
+    resolver: zodResolver(feedbackSchema),
+    defaultValues: { feedback: initial },
+  })
 
   return (
     <form
       className="space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault()
+      noValidate
+      onSubmit={form.handleSubmit(({ feedback }) =>
         save.mutate(
           { submissionId, feedback },
           {
             onSuccess: onDone,
             onError: (err) => toast.error(errorMessage(err, 'Failed to save the general feedback.')),
           },
-        )
-      }}
+        ),
+      )}
     >
-      <Textarea
-        value={feedback}
-        onChange={(e) => setFeedback(e.target.value)}
-        rows={5}
-        placeholder="General feedback for the student"
-      />
+      <FormField control={form.control} name="feedback" label={<span className="sr-only">General feedback</span>}>
+        {({ field, id }) => <Textarea id={id} rows={5} placeholder="General feedback for the student" {...field} />}
+      </FormField>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending || !feedback.trim()}>
+        <Button type="submit" disabled={save.isPending}>
           {save.isPending ? 'Saving...' : 'Save'}
         </Button>
       </div>

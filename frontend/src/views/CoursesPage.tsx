@@ -9,6 +9,7 @@ import type { Course } from '../api/types'
 import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
 import NameSlugDialog from '../components/NameSlugDialog'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { Badge } from '@/components/ui/badge'
@@ -85,7 +86,7 @@ export default function CoursesPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         title="Courses"
         description={
@@ -150,6 +151,6 @@ export default function CoursesPage() {
           else createCourse.mutate(values, options)
         }}
       />
-    </div>
+    </ListPage>
   )
 }

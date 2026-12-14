@@ -8,6 +8,7 @@ import { errorMessage, useRubric, useRubricSubmissionCounts, useTestRubricAnswer
 import { FORMAT_FILE_INFO, type GradingScale, type Question } from '../api/types'
 import GradeBadge from '../components/GradeBadge'
 import GradingDecisionPanel from '../components/GradingDecisionPanel'
+import { DetailPage, PageError } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions from '../components/RowActions'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -175,17 +176,12 @@ export default function RubricDetailPage() {
   const { data: submissionCounts } = useRubricSubmissionCounts()
 
   if (isLoading) return <Skeleton className="h-40 w-full" />
-  if (error || !rubric)
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>{errorMessage(error, 'Failed to load this rubric.')}</AlertDescription>
-      </Alert>
-    )
+  if (error || !rubric) return <PageError message={errorMessage(error, 'Failed to load this rubric.')} />
 
   const count = submissionCounts?.[rubric.id] ?? 0
 
   return (
-    <div className="space-y-6">
+    <DetailPage>
       <PageHeader
         breadcrumbs={[{ label: 'Rubrics', href: '/rubrics' }, { label: rubric.title }]}
         title={rubric.title}
@@ -286,6 +282,6 @@ export default function RubricDetailPage() {
         ))}
         {rubric.questions.length === 0 && <p className="text-muted-foreground">No questions.</p>}
       </div>
-    </div>
+    </DetailPage>
   )
 }

@@ -96,8 +96,8 @@ async def decide_level(
     configured_from: str | None = None,
 ) -> GradeDecision:
     """Ask the decision model for the level, given the LLM's feedback (not
-    its level, recorded as `llm_level` only). `configured_from` (`"saved"`
-    / `"environment"`) is recorded in `info` as provenance."""
+    its level, recorded as `llm_level` only). `configured_from`
+    (`"registry"`: Settings > Models) is recorded in `info` as provenance."""
     decision = GradeDecision(provider=provider, model=decision_model.model, llm_level=llm_grade.level)
     start = time.perf_counter()
     response = None
@@ -134,7 +134,7 @@ async def decide_level(
     return decision
 
 
-_CONFIGURED_FROM_LABELS = {"saved": "Settings > Models", "environment": "server settings (DECISION_*)"}
+_CONFIGURED_FROM_LABELS = {"registry": "Settings > Models"}
 
 
 def decision_info(
@@ -217,7 +217,7 @@ class DecisionSetup:
     model_name: str
     model: BaseDecisionModel | None = None
     error: str | None = None
-    # Where the configuration came from ("saved" / "environment"), recorded
+    # Where the configuration came from ("registry"), recorded
     # on every decision's `info` as provenance.
     configured_from: str | None = None
 

@@ -80,8 +80,9 @@ code that touches either.
   "Grading traces".
 - **`LlmModel`** / **`FavoriteLlmModel`** (`llm_models`,
   `favorite_llm_models`) -- see "Choosing the grading model".
-- **`DecisionModelSetting`** (`decision_model_settings`) -- at most one row,
-  the decision model chosen in the UI; see "The grading decision".
+- **`DecisionModel`** (`decision_models`) -- a registered decision model
+  (provider + model, one default), the decision twin of `LlmModel`; see "The
+  grading decision".
 
 **Deletes.** Foreign keys are `ON DELETE RESTRICT`, except
 `grading_traces.submission_id` and `favorite_llm_models.llm_model_id`
@@ -734,8 +735,8 @@ case the LLM made in its feedback, not a yes/no check of the LLM's level.
 `decided_at`, or `error`, plus `info`: audit/provenance in the same sparse
 shape as `AnsweredQuestion.grading_info` (`decision.decision_info`:
 provider, configured model, `model_reported` when the provider names
-another, `configured_in` -- Settings > Models or the `DECISION_*` settings,
-from `DecisionSetup.configured_from` --, `tokens`, `cost`, time, and
+another, `configured_in` -- Settings > Models, from
+`DecisionSetup.configured_from` --, `tokens`, `cost`, time, and
 `provider_details` with the request id, confidence or error), so the
 panel's ⓘ reuses `GradingDetailsTooltip`. Decisions recorded before `info`
 existed get it rebuilt client-side from their own fields.
@@ -764,25 +765,35 @@ existed get it rebuilt client-side from their own fields.
     Docker image**, same as `anthropic`: add `--extra google` to both `uv
     sync` lines to use it there.
   - TypeSafe (Jev) deliberately not supported (product decision).
-- **Configuration: chosen in the UI, else settings -- never the `LlmModel`
-  registry** (decision models aren't chat models). One decision model per
-  deployment. Settings > Models saves it as the single
-  `DecisionModelSetting` row (`decision_model_settings`, `scope` unique,
-  always `DEPLOYMENT_SCOPE`): `PUT /llm/decision-model` (`{provider,
-  model}`; `422` for an unknown/unusable provider or a blank model),
-  `DELETE` forgets it. While no row exists, `DECISION_PROVIDER`/
-  `DECISION_MODEL` (no default) apply. `DECISION_TIMEOUT` is always a
-  setting. `db.resolve_decision_config` does that precedence, with the
-  environment values passed in by the caller (so tests can patch one
-  `get_settings`); `GET /llm/decision-model` reports the result plus its
-  `source` (`saved`/`environment`) and the environment fallback, `GET
-  /llm/decision-providers` the providers (`DECISION_PROVIDER_REQUIREMENTS`,
-  same package + key rule as chat providers). Credentials stay in the
-  environment either way. The API's `load_decision_setup` (test-answer,
-  re-evaluate) and the worker's `decision_setup` re-read the choice for
-  every grading run or request, so a change applies to gradings started
-  after it; `DecisionSetup.from_config` builds the model and
-  `grading/decision.py` itself reads no configuration.
+- **Configuration: a registry like the grading models -- but never the
+  `LlmModel` one** (decision models aren't chat models). `DecisionModel`
+  (`decision_models`): `{provider, model, is_default}`, unique pair, at most
+  one default (partial unique index), no credentials (they stay in the
+  environment). Endpoints (`api/routers/llm.py`): `GET`/`POST
+  /llm/decision-models` (`422` for an unknown/unusable provider or blank
+  model, `409` for a duplicate; the first one becomes the default), `PUT
+  /llm/decision-models/{id}/default`, `DELETE` (`409` for the default while
+  others exist), `GET /llm/decision-providers`
+  (`DECISION_PROVIDER_REQUIREMENTS`, same package + key rule as chat
+  providers). There is nothing to edit: provider/model are the identity.
+  `DECISION_PROVIDER`/`DECISION_MODEL` only **seed** the default when the
+  registry is empty at API startup (`seed_decision_models_from_env`, like
+  `LLM_*`); `DECISION_TIMEOUT` is always a setting. Migration 0005 carried
+  the old single `decision_model_settings` row over as the default.
+- **Which one decides: per browser, like the grading model.** Every
+  grading-triggering endpoint (`POST /submissions`, `POST /batches`, the
+  three regrades, `PUT .../segments` with `grade`, `test-answer`, and the
+  re-evaluate endpoint) takes `?decision_model_id=`
+  (`DECISION_MODEL_ID_QUERY`), falling back to the default; the frontend
+  hooks attach `useActiveDecisionModelId()` themselves
+  (`lib/activeModel.ts`, localStorage `aitana.activeDecisionModelId`, set
+  from Settings > Models "Use in this browser"). Unlike the grading model it
+  is **never required**: `check_decision_model` only `404`s an id that
+  doesn't exist; no default, or an unusable one, still grades. The id (or
+  `None`) is passed to the Celery task, which re-reads it when it runs
+  (`decision_setup`; a model deleted in between just records why on every
+  decision). `load_decision_setup` (API) and `decision_setup` (worker) build
+  the `DecisionSetup`; `grading/decision.py` reads no configuration.
 - **Never fatal, never silent**: `decide_level` catches everything into
   `GradeDecision.error`, and an unusable configuration records its reason
   on every decision. The grade then keeps the LLM's level, and the UI marks
@@ -790,7 +801,7 @@ existed get it rebuilt client-side from their own fields.
   grid, a "Failed" state in the panel). Uploads are **not** refused for a
   missing decision model -- grading stays usable, the marks show what's
   undecided. `tests/conftest.py` blanks `DECISION_PROVIDER` so a real `.env`
-  never makes the suite call a live decision model.
+  never seeds or calls a live decision model.
 - **Where it runs**: `_grade_answers` runs the decision right after each
   question's `grade_answer`, in the same `GRADING_CONCURRENCY` slot (it
   needs the feedback, so it can't run alongside). Blank answers (the
@@ -1705,15 +1716,48 @@ the shadcn CLI -- edit them like our own code, they're vendored). Routes in
 - **Filters live in the URL** (`lib/searchParams.ts`'s `useQueryParams`), so a
   filtered list is a shareable link -- other pages link into them (e.g.
   `/?batch_id=`, `/rubrics?course_id=`).
+- **Building blocks -- use these, don't hand-roll** (so every page feels the
+  same):
+  - **Pick a record** (student, rubric, course, edition...):
+    `components/form/Combobox.tsx` (searchable popover; `clearLabel` adds an
+    "All ..."/"None" entry). `components/ui/select` is only for short fixed
+    enums (batch type, reasoning effort). List filters: `FilterSelect`
+    (a labelled `Combobox`).
+  - **Pick a file**: `components/form/FileDropzone.tsx` (click or drop,
+    accepted extensions listed, name/size shown, wrong type refused). Never a
+    raw `<input type="file">`. Extensions per rubric format:
+    `FORMAT_FILE_INFO[format].extensions` (`api/types.ts`).
+  - **Forms**: react-hook-form + zod, each field through
+    `components/form/FormField.tsx` (label, control, hint, validation error
+    in one layout); repeated rows (grading levels, questions) are
+    `useFieldArray`. `UploadSubmissionPage` is the reference. Every form uses
+    it; a new one should too.
+  - **Pages**: the root of every view is `ListPage`, `DetailPage` or
+    `FormPage` (`components/page/Page.tsx`), starting with `PageHeader`;
+    also `PageError`, `Spinner`, `EmptyState` there. `app/loading.tsx` and
+    `app/error.tsx` cover route-level loading/failure.
+  - **Tables**: `DataTable` (TanStack Table v9 underneath: `useTable`,
+    explicit `tableFeatures`, only `rowSortingFeature` today; search is a
+    plain pre-filter of the rows).
+  - **Data hooks** live in `api/hooks/<resource>.ts` (re-exported by
+    `api/hooks/index.ts`, so `import ... from '../api/hooks'` still works);
+    root query keys are `qk` (`hooks/keys.ts`). Queries that a server page
+    prefetches are defined once in `hooks/options.ts` (`*Options(client)`)
+    and passed to `<Prefetched queries={[...]}>` (`api/server.ts`) from a
+    `page.tsx` marked `dynamic = 'force-dynamic'` (courses, editions,
+    students so far). `serverClient` talks to `API_UPSTREAM` directly. A
+    failed prefetch is silent: the hook just fetches on mount.
 - **Theme** (`src/app/globals.css`): shadcn tokens for light and dark
-  (`next-themes`, system default, toggle in the sidebar footer). Navy
-  `#0A2A4F` is the base (light foreground, dark surfaces, the sidebar in
-  both themes); primary is blue `#0076CF` in light and soft blue `#66ADE2`
-  with navy text in dark (the darker blue fails contrast on navy); `#8494A7`
-  only for graphics, never text. Extra tokens: `success`, `warning`,
-  `link`. Use tokens (`text-muted-foreground`, `bg-warning-soft`, ...), not
-  raw Tailwind palette colors -- exceptions: the grade ramp
-  (`lib/gradeColor.ts`) and the segmentation editor's categorical colors.
+  (`next-themes`, system default, toggle in the sidebar footer). Brand colour
+  is deliberately rare: the sidebar is DTAK navy `#0A2A4F` in both themes;
+  titles (`h1`/`h2`, `--title`: navy in light, soft blue in dark) and accents
+  (primary, links, focus ring: blue `#0076CF` in light, soft blue `#66ADE2`
+  with navy text in dark) carry it. Page, cards, popovers, muted areas and
+  borders are neutral gray (dark `#121212` base). `#8494A7` only for graphics,
+  never text. Extra tokens: `success`, `warning`, `link`, `title`. Use tokens
+  (`text-muted-foreground`, `bg-warning-soft`, ...), not raw Tailwind palette
+  colors -- exceptions: the grade ramp (`lib/gradeColor.ts`) and the
+  segmentation editor's categorical colors.
   Fonts are self-hosted via `@fontsource` (no network at build): Montserrat
   700 for headings (`font-heading`: h1/h2, card and dialog titles), Roboto
   for everything else, Roboto Mono for code/ids.

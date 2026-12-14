@@ -3,7 +3,10 @@
 import { Download, FileStack, LayoutGrid, RefreshCw, Scissors, Trash2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMemo, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { z } from 'zod'
 import { toast } from 'sonner'
 import { API_URL } from '../api/client'
 import {
@@ -21,8 +24,12 @@ import { BATCH_TYPE_LABELS, SEGMENTED_FORMATS } from '../api/types'
 import type { Batch, BatchType } from '../api/types'
 import { useConfirm } from '../components/ConfirmDialog'
 import DataTable, { PrimaryCell, type Column } from '../components/DataTable'
+import Combobox from '../components/form/Combobox'
+import FileDropzone from '../components/form/FileDropzone'
+import FormField from '../components/form/FormField'
 import Field from '../components/Field'
 import LlmSegmentationCheckbox from '../components/LlmSegmentationCheckbox'
+import { ListPage } from '../components/page/Page'
 import PageHeader from '../components/PageHeader'
 import RowActions, { type RowAction } from '../components/RowActions'
 import { Button } from '@/components/ui/button'
@@ -182,7 +189,7 @@ export default function BatchesPage() {
   ]
 
   return (
-    <div className="space-y-6">
+    <ListPage>
       <PageHeader
         title="Batches"
         description="A whole assignment's submissions, uploaded from one zip (e.g. Moodle's “download all submissions”)."
@@ -215,9 +222,28 @@ export default function BatchesPage() {
           {uploading && <UploadBatchForm onDone={() => setUploading(false)} />}
         </DialogContent>
       </Dialog>
-    </div>
+    </ListPage>
   )
 }
+
+/** Form values are strings (ids come from pickers); converted on submit. */
+function makeBatchSchema(needsEdition: boolean) {
+  return z
+    .object({
+      rubricId: z.string().min(1, 'Pick a rubric.'),
+      editionId: z.string(),
+      type: z.enum(BATCH_TYPE_OPTIONS as [BatchType, ...BatchType[]]),
+      file: z.instanceof(File, { message: 'Choose the zip file.' }).nullable(),
+      matchStudents: z.boolean(),
+      llmSegmentation: z.boolean(),
+    })
+    .superRefine((v, ctx) => {
+      if (needsEdition && !v.editionId)
+        ctx.addIssue({ code: 'custom', path: ['editionId'], message: 'Pick an edition.' })
+      if (!v.file) ctx.addIssue({ code: 'custom', path: ['file'], message: 'Choose the zip file.' })
+    })
+}
+type BatchValues = z.infer<ReturnType<typeof makeBatchSchema>>
 
 function UploadBatchForm({ onDone }: { onDone: () => void }) {
   const { data: rubrics } = useRubrics()
@@ -225,32 +251,43 @@ function UploadBatchForm({ onDone }: { onDone: () => void }) {
   const createBatch = useCreateBatch()
   const router = useRouter()
 
-  const [rubricId, setRubricId] = useState('')
-  const [editionId, setEditionId] = useState('')
-  const [type, setType] = useState<BatchType>(BATCH_TYPE_OPTIONS[0])
-  const [file, setFile] = useState<File | null>(null)
-  const [llmSegmentation, setLlmSegmentation] = useState(true)
-  const [matchStudents, setMatchStudents] = useState(true)
+  const [needsEdition, setNeedsEdition] = useState(false)
+  const schema = useMemo(() => makeBatchSchema(needsEdition), [needsEdition])
+  const form = useForm<BatchValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      rubricId: '',
+      editionId: '',
+      type: BATCH_TYPE_OPTIONS[0],
+      file: null,
+      matchStudents: true,
+      llmSegmentation: true,
+    },
+  })
+  const { control, setValue } = form
+  const [rubricId, matchStudents, llmSegmentation] = useWatch({
+    control,
+    name: ['rubricId', 'matchStudents', 'llmSegmentation'],
+  })
 
   // Same "rubric's own edition, else the uploader must pick one" logic as a
   // single upload -- a batch asks for exactly the same two things.
   const selectedRubric = rubrics?.find((r) => String(r.id) === rubricId)
   const fixedEdition = selectedRubric?.edition ?? null
   const needsExplicitEdition = Boolean(selectedRubric) && !fixedEdition
-  const canSubmit = Boolean(file && rubricId && (fixedEdition || editionId))
+  if (needsExplicitEdition !== needsEdition) setNeedsEdition(needsExplicitEdition)
   const segmented = Boolean(selectedRubric && SEGMENTED_FORMATS.includes(selectedRubric.format))
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!canSubmit || !file) return
+  function onSubmit(v: BatchValues) {
+    if (!v.file) return
     createBatch.mutate(
       {
-        file,
-        rubricId: Number(rubricId),
-        type,
-        editionId: needsExplicitEdition ? parseId(editionId) : undefined,
-        llmSegmentation,
-        matchStudents,
+        file: v.file,
+        rubricId: Number(v.rubricId),
+        type: v.type,
+        editionId: needsExplicitEdition ? parseId(v.editionId) : undefined,
+        llmSegmentation: v.llmSegmentation,
+        matchStudents: v.matchStudents,
       },
       {
         onSuccess: (result) => {
@@ -271,7 +308,7 @@ function UploadBatchForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <DialogHeader>
         <DialogTitle>Upload a batch</DialogTitle>
         <DialogDescription>
@@ -280,73 +317,72 @@ function UploadBatchForm({ onDone }: { onDone: () => void }) {
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Rubric">
-          <Select
-            value={rubricId}
-            onValueChange={(v) => {
-              setRubricId(v)
-              setEditionId('')
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select a rubric" />
-            </SelectTrigger>
-            <SelectContent>
-              {rubrics?.map((rubric) => (
-                <SelectItem key={rubric.id} value={String(rubric.id)}>
-                  {rubric.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field
-          label="Edition"
-          hint={selectedRubric && !fixedEdition ? 'This rubric is reusable: pick the term.' : undefined}
-        >
-          {fixedEdition ? (
+        <FormField control={control} name="rubricId" label="Rubric">
+          {({ field, id }) => (
+            <Combobox
+              id={id}
+              value={field.value}
+              onChange={(v) => {
+                field.onChange(v)
+                setValue('editionId', '')
+              }}
+              placeholder="Select a rubric"
+              searchPlaceholder="Search rubrics..."
+              options={rubrics?.map((r) => ({ value: String(r.id), label: r.title, hint: r.course.name }))}
+            />
+          )}
+        </FormField>
+        {fixedEdition ? (
+          <Field label="Edition" hint="Fixed by the rubric.">
             <Input disabled value={fixedEdition.name} />
-          ) : (
-            <Select value={editionId} onValueChange={setEditionId} disabled={!selectedRubric}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder={selectedRubric ? 'Select an edition' : 'Pick a rubric first'} />
+          </Field>
+        ) : (
+          <FormField
+            control={control}
+            name="editionId"
+            label="Edition"
+            hint={selectedRubric ? 'This rubric is reusable: pick the term.' : undefined}
+          >
+            {({ field, id }) => (
+              <Combobox
+                id={id}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={!selectedRubric}
+                placeholder={selectedRubric ? 'Select an edition' : 'Pick a rubric first'}
+                options={editions?.map((e) => ({ value: String(e.id), label: e.name }))}
+              />
+            )}
+          </FormField>
+        )}
+        <FormField control={control} name="type" label="Zip layout">
+          {({ field, id }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger id={id} className="w-full">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {editions?.map((edition) => (
-                  <SelectItem key={edition.id} value={String(edition.id)}>
-                    {edition.name}
+                {BATCH_TYPE_OPTIONS.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {BATCH_TYPE_LABELS[t]}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
-        </Field>
-        <Field label="Zip layout">
-          <Select value={type} onValueChange={(v) => setType(v as BatchType)}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {BATCH_TYPE_OPTIONS.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {BATCH_TYPE_LABELS[t]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="Zip file" htmlFor="batch-zip">
-          <Input
-            id="batch-zip"
-            required
-            type="file"
-            accept=".zip,application/zip"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </Field>
+        </FormField>
+        <FormField control={control} name="file" label="Zip file" className="sm:col-span-2">
+          {({ field, id }) => (
+            <FileDropzone id={id} file={field.value} onChange={field.onChange} extensions={['.zip']} />
+          )}
+        </FormField>
       </div>
       <div className="flex items-start gap-3">
-        <Checkbox id="match-students" checked={matchStudents} onCheckedChange={(v) => setMatchStudents(v === true)} />
+        <Checkbox
+          id="match-students"
+          checked={matchStudents}
+          onCheckedChange={(v) => setValue('matchStudents', v === true)}
+        />
         <div className="space-y-1">
           <Label htmlFor="match-students">Match folders to roster students</Label>
           <p className="text-xs text-muted-foreground">
@@ -357,12 +393,14 @@ function UploadBatchForm({ onDone }: { onDone: () => void }) {
           </p>
         </div>
       </div>
-      {segmented && <LlmSegmentationCheckbox checked={llmSegmentation} onChange={setLlmSegmentation} />}
+      {segmented && (
+        <LlmSegmentationCheckbox checked={llmSegmentation} onChange={(v) => setValue('llmSegmentation', v)} />
+      )}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!canSubmit || createBatch.isPending}>
+        <Button type="submit" disabled={createBatch.isPending}>
           {createBatch.isPending ? 'Uploading...' : 'Upload batch'}
         </Button>
       </DialogFooter>
