@@ -87,7 +87,13 @@ def _minimal_docx(text: str) -> bytes:
     """The smallest .docx MuPDF opens: one paragraph of `text`."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(
+
+        def write(name: str, data: str) -> None:
+            # A fixed timestamp: the same text must always give the same
+            # bytes (tests compare them), whatever second the test runs in.
+            zf.writestr(zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0)), data)
+
+        write(
             "[Content_Types].xml",
             f'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="{_W}/package/2006/content-types">'
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -95,17 +101,17 @@ def _minimal_docx(text: str) -> bytes:
             '<Override PartName="/word/document.xml" ContentType="application/'
             'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
         )
-        zf.writestr(
+        write(
             "_rels/.rels",
             f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="{_W}/package/2006/relationships">'
             f'<Relationship Id="rId1" Type="{_W}/officeDocument/2006/relationships/officeDocument" '
             'Target="word/document.xml"/></Relationships>',
         )
-        zf.writestr(
+        write(
             "word/_rels/document.xml.rels",
             f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="{_W}/package/2006/relationships"/>',
         )
-        zf.writestr(
+        write(
             "word/document.xml",
             f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{_W}/wordprocessingml/2006/main">'
             f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>",
